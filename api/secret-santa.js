@@ -28,6 +28,16 @@ function cleanName(value) {
   if (!name || name.length > 60 || /[<>\x00-\x1f]/.test(name)) bad("Guest names must be 1 to 60 characters.");
   return name;
 }
+function cleanBudget(value) {
+  if (value == null || value === "") return "";
+  const input = String(value).trim();
+  const match = /^\$?(\d{1,5}(?:\.\d{1,2})?)$/.exec(input);
+  if (!match || Number(match[1]) <= 0 || Number(match[1]) > 10000) bad("Enter a gift limit between $0.01 and $10,000.");
+  return "$" + Number(match[1]).toFixed(2).replace(/\.00$/, "");
+}
+function publicExchange(row) {
+  return { title: row.title, status: row.status, budget: row.budget || "", exchangeDate: row.exchange_date || null };
+}
 function validDate(value) {
   if (!value) return null;
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))
@@ -54,8 +64,7 @@ function validateNames(names, minimum = 3) {
 }
 function view(row) {
   return {
-    id: row.id, title: row.title,
-    status: row.status, drawnAt: row.drawn_at, joinEnabled: !!row.join_enabled,
+    id: row.id, ...publicExchange(row), drawnAt: row.drawn_at, joinEnabled: !!row.join_enabled,
     participants: row.participants.map(({ id, name, email, wishlist }) => ({ id, name, email: email || "", wishlist: wishlist || [] })),
     exclusions: row.exclusions
   };
@@ -131,7 +140,7 @@ async function throttleJoin(req, id) {
   if (rate?.blocked) bad("Too many attempts. Try again in 15 minutes.", 429);
 }
 function guestSummary(row, person) {
-  return { exchange: { title: row.title, status: row.status },
+  return { exchange: publicExchange(row),
     guest: { id: person.id, name: person.name, email: person.email || "",
       wishlist: person.wishlist || [] } };
 }
@@ -170,7 +179,7 @@ export default async function handler(req, res) {
           method: "POST",
           body: {
             id: exchangeId, organizer_hash: sha256(hostToken),
-            title: input.title.trim(),
+            title: input.title.trim(), budget: cleanBudget(input.budget), exchange_date: validDate(input.exchangeDate),
             participants: names.map(name => ({ id: randomUUID(), name })),
             join_enabled: registration,
             join_token_hash: joinToken ? sha256(joinToken) : null,
@@ -185,6 +194,12 @@ export default async function handler(req, res) {
         return respond(res, 200, { exchange: view(row), invitations: invites(row),
           joinToken: hostJoinToken(row, input.hostToken), mail: await mailOverview(row) });
       }
+      case "settings": {
+        const row = await host(input);
+        if (row.status !== "draft") bad("Exchange settings are locked after drawing.", 409);
+        const next = await patchDraft(row, { budget: cleanBudget(input.budget), exchange_date: validDate(input.exchangeDate) });
+        return respond(res, 200, { exchange: view(next), invitations: invites(next) });
+      }
       case "configureJoin": {
         const row = await host(input);
         if (row.status !== "draft") bad("Sign-ups are closed after the draw.", 409);
@@ -198,7 +213,7 @@ export default async function handler(req, res) {
       }
       case "joinInfo": {
         const row = checkJoin(await findRow(input.exchangeId), input.joinToken);
-        return respond(res, 200, { exchange: { title: row.title, status: row.status,
+        return respond(res, 200, { exchange: { ...publicExchange(row),
           open: row.status === "draft" } });
       }
       case "join": {

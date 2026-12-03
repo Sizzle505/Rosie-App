@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import "./RosieSecretSanta.css";
+import RosieGiftBoutique from "./RosieGiftBoutique.jsx";
 
 const ENDPOINT = "/api/secret-santa";
 const SAVE_KEY = "rosie-secret-santa-links-v1";
@@ -47,7 +48,7 @@ async function copyValue(text) {
   input.remove();
   if (!success) throw new Error("Unable to copy. Select the address manually.");
 }
-const initialForm = { title: "Rosie's Secret Santa", names: "", registration: false, passcode: "" };
+const initialForm = { title: "Rosie's Secret Santa", names: "", registration: false, passcode: "", budget: "", exchangeDate: "" };
 
 function emailDraftsFor(exchange) {
   return Object.fromEntries((exchange?.participants || []).map(person => [person.id, person.email || ""]));
@@ -105,9 +106,17 @@ function SealedEnvelope({ phase = "sealed" }) {
     <img src={"/randomizers/secret-santa/" + states[phase]} className="ss-envelope-art__image" alt="" loading="lazy" />
   </div>;
 }
+function ExchangeFields({ value, onChange }) {
+  return <div className="ss-gift-settings">
+    <label>GIFT LIMIT (USD)<input type="number" min="0.01" max="10000" step="0.01" inputMode="decimal" placeholder="50" value={String(value.budget || "").replace(/^\$/, "")} onChange={e => onChange({ ...value, budget: e.target.value })}/></label>
+    <label>EXCHANGE DATE<input type="date" value={value.exchangeDate || ""} onChange={e => onChange({ ...value, exchangeDate: e.target.value })}/></label>
+  </div>;
+}
 function ExchangeMeta({ exchange }) {
   return <div className="ss-metadata">
     <span><b>STATUS</b>{exchange?.status === "drawn" ? "Names drawn" : "Awaiting draw"}</span>
+    {exchange?.budget && <span><b>GIFT LIMIT</b>{exchange.budget}</span>}
+    {exchange?.exchangeDate && <span><b>EXCHANGE DATE</b>{new Date(exchange.exchangeDate + "T12:00:00").toLocaleDateString()}</span>}
   </div>;
 }
 
@@ -139,6 +148,7 @@ export default function RosieSecretSanta() {
   const [guestWishes, setGuestWishes] = useState([blankWish()]);
   const [setupCode, setSetupCode] = useState("");
   const [mailStatus, setMailStatus] = useState(null);
+  const [settings, setSettings] = useState({ budget: "", exchangeDate: "" });
 
   async function act(operation, callback) {
     setBusy(true); setError(""); setNotice("");
@@ -151,6 +161,7 @@ export default function RosieSecretSanta() {
       const result = await request("dashboard", { exchangeId: id, hostToken: token });
       setAuth({ role: "host", id, token });
       setExchange(result.exchange);
+      setSettings({ budget: result.exchange.budget || "", exchangeDate: result.exchange.exchangeDate || "" });
       setInvitations(result.invitations || []);
       setJoinToken(result.joinToken || null);
       setMailStatus(result.mail || null);
@@ -206,10 +217,11 @@ export default function RosieSecretSanta() {
     await act("create", async () => {
       const names = form.names.split(/[\n,]+/).map(value => value.trim()).filter(Boolean);
       const result = await request("create", { title: form.title, names,
-        registration: form.registration, passcode: form.registration ? form.passcode : undefined });
+        budget: form.budget, exchangeDate: form.exchangeDate, registration: form.registration, passcode: form.registration ? form.passcode : undefined });
       const token = result.hostToken;
       setAuth({ role: "host", id: result.exchange.id, token });
       setExchange(result.exchange);
+      setSettings({ budget: result.exchange.budget || "", exchangeDate: result.exchange.exchangeDate || "" });
       setInvitations(result.invitations);
       setJoinToken(result.joinToken || null);
       setMailStatus((await request("mailStatus", { exchangeId: result.exchange.id,
@@ -242,11 +254,11 @@ export default function RosieSecretSanta() {
       }
       if (action === "emails") setEmailDrafts(emailDraftsFor(result.exchange));
       setNotice(action === "draw" ? (result.mail?.configured
-        ? "Names drawn. Rosie submitted " + result.mail.sent + " notification(s) to Gmail." +
+        ? "Names drawn. Rosie submitted " + result.mail.sent + " notification(s) to the email provider." +
           (result.mail.failed ? " " + result.mail.failed + " could not be sent. You can retry below." : "")
         : "Names drawn and sealed. Automatic emails are not yet enabled; keep the private guest links available.") :
         action === "configureJoin" ? "Shared sign-ups enabled. Copy your invitation link and share its passcode separately." :
-        action === "emails" ? "Guest email addresses saved." :
+        action === "settings" ? "Exchange settings saved." : action === "emails" ? "Guest email addresses saved." :
         action === "rules" ? "Assignment restrictions saved." : "Guest list updated.");
       if (action === "add") setNewGuest("");
     });
@@ -288,13 +300,13 @@ export default function RosieSecretSanta() {
       });
       if (result.mailStatus) setMailStatus(result.mailStatus);
       if (!result.mail?.configured) {
-        setNotice("Gmail is not connected yet. Finish the secure Vercel app-password setup to enable sending.");
+        setNotice("Email is not configured yet. Private links remain available.");
       } else if (result.mail.sent) {
-        setNotice("Rosie sent " + result.mail.sent + " email(s) through Gmail." +
+        setNotice("Rosie sent " + result.mail.sent + " email(s) to the email provider." +
           (result.mail.failed ? " " + result.mail.failed + " could not be sent." : ""));
       } else {
         setNotice(result.mail.failed
-          ? "Gmail could not send the requested email(s). Please try again after checking the configuration."
+          ? "The email provider could not accept the requested email(s). Check configuration and retry."
           : "No unsent notifications found. You can resend an individual invitation below.");
       }
     });
@@ -389,6 +401,7 @@ export default function RosieSecretSanta() {
               <input required maxLength={100} value={form.title}
                 onChange={event => setForm(f => ({ ...f, title: event.target.value }))} />
             </label>
+            <ExchangeFields value={form} onChange={setForm}/>
             <label>GUESTS <small>{form.registration ? "Optional - guests can add themselves" : "3–40 names · one per line"}</small>
               <textarea required={!form.registration} rows={5} value={form.names} maxLength={3000}
                 placeholder="One guest per line…"
@@ -432,6 +445,7 @@ export default function RosieSecretSanta() {
         <img className="ss-join-art" src="/randomizers/secret-santa/08-invitation-scroll.webp" alt="" aria-hidden="true" loading="lazy" />
         <span className="ss-eyebrow">YOU'RE INVITED</span>
         <h3>{joinMeta.title}</h3>
+        <ExchangeMeta exchange={joinMeta}/>
         {joinMeta.open ? <form onSubmit={registerGuest} className="ss-join-form">
           <p>Enter the invitation passcode, introduce yourself, and add the gifts Rosie should whisper to your Secret Santa.</p>
           <div className="ss-join-fields">
@@ -452,6 +466,7 @@ export default function RosieSecretSanta() {
           <p className="ss-hint">Optional. Add ideas and direct links to products. You can edit these later using your personal invitation.</p>
           <GiftRows items={joinForm.wishlist}
             onChange={wishlist => setJoinForm(p => ({ ...p, wishlist }))} />
+          <RosieGiftBoutique budget={joinMeta.budget} onAdd={item => setJoinForm(p => { const clean = cleanWishDraft(p.wishlist); return clean.length >= 20 || clean.some(x => x.url === item.url) ? p : { ...p, wishlist: [...clean, { title: item.title, url: item.url }] }; })}/>
           <button className="ss-button ss-join-submit" disabled={busy} type="submit">
             {busy ? "REGISTERING…" : "JOIN ROSIE'S SECRET SANTA"}
           </button>
@@ -471,6 +486,7 @@ export default function RosieSecretSanta() {
           <button type="button" className="ss-button ss-button--quiet" onClick={() => doCopy(hostLink, "Private organizer link copied.")}>COPY ORGANIZER LINK</button>
           <button type="button" className="ss-button ss-button--quiet" onClick={refreshHost} disabled={busy}>REFRESH</button>
         </div>
+        {exchange.status === "draft" && <form className="ss-gift-settings-form" onSubmit={e => { e.preventDefault(); changeHost("settings", settings); }}><ExchangeFields value={settings} onChange={setSettings}/><button className="ss-button ss-button--quiet" disabled={busy || rulesDirty || hasUnsavedEmails} type="submit">SAVE EXCHANGE SETTINGS</button></form>}
         <div className="ss-host-overview"><div className="ss-shared-invite">
           <div>
             <span className="ss-eyebrow">ONE LINK FOR EVERYONE</span>
@@ -503,10 +519,10 @@ export default function RosieSecretSanta() {
           <div className="ss-mail-panel__heading">
             <span className="ss-eyebrow">LET ROSIE DELIVER THE ENVELOPES</span>
             <h4>Email notifications</h4>
-            <p>From <strong>RosieVerse750@gmail.com</strong></p>
+            <p>From <strong>{mailStatus?.sender || "Not configured"}</strong></p>
             <p>{mailStatus?.configured
-              ? "Gmail sending is connected. Rosie emails personal links to guests; SMTP acceptance does not guarantee inbox delivery."
-              : "Email sending is awaiting a Gmail app password in Vercel. Private invitation links still work in the meantime."}</p>
+              ? "Email sending is configured. Provider acceptance does not guarantee inbox delivery."
+              : "Email is awaiting provider configuration. Private invitation links still work."}</p>
           </div>
           <div className="ss-mail-panel__actions">
             <button type="button" className="ss-button" disabled={busy || !mailStatus?.configured}
@@ -547,7 +563,7 @@ export default function RosieSecretSanta() {
                   onClick={() => doCopy(guestLink, "Invitation copied for " + item.name + ".")}>COPY LINK</button>
                 {!!email && !hasUnsavedEmails && <div className="ss-mail-individual">
                   <span>{mailStatus?.delivery?.[item.id]?.[exchange.status === "drawn" ? "draw" : "registration"]?.status === "sent"
-                    ? "Sent to Gmail"
+                    ? "Provider accepted"
                     : mailStatus?.delivery?.[item.id]?.[exchange.status === "drawn" ? "draw" : "registration"]?.status === "failed"
                     ? "Email failed"
                     : "Not emailed"}</span>
@@ -658,6 +674,7 @@ export default function RosieSecretSanta() {
               <button type="button" className="ss-button" disabled={busy} onClick={revealName}>{busy ? "OPENING..." : "BREAK THE SEAL"}</button> :
               <p className="ss-waiting">Your envelope is sealed until Rosie draws the names.</p>}
         </div>
+        {recipient && <RosieGiftBoutique key={recipient.name + ":recipient"} budget={guestData.exchange.budget} wishes={recipient.wishlist} recipientName={recipient.name}/>}
         <div className="ss-paper ss-guest-wishlist">
         <span className="ss-eyebrow">ROSIE'S GIFT LEDGER</span>
         <h3>My private wishlist</h3>
@@ -668,6 +685,7 @@ export default function RosieSecretSanta() {
               placeholder="Your email (optional)" onChange={event => setGuestEmail(event.target.value)} />
           </label>
           <GiftRows items={guestWishes} onChange={setGuestWishes} />
+          <RosieGiftBoutique budget={guestData.exchange.budget} onAdd={item => setGuestWishes(prev => { const clean = cleanWishDraft(prev); return clean.length >= 20 || clean.some(x => x.url === item.url) ? prev : [...clean, { title: item.title, url: item.url }]; })} />
           <button className="ss-button" type="submit" disabled={busy}>{busy ? "SAVING…" : "SAVE MY WISHLIST"}</button>
         </form>
         </div>
