@@ -27,11 +27,14 @@
       button.type="button";button.textContent=key==="kuroi"?"DEFEND KYOTO":"BEGIN MISSION";
       button.style.cssText="flex:none;min-height:44px;margin:0 8px 8px;padding:8px 30px;border:2px solid #d8a743;border-radius:12px;background:linear-gradient(#252e50,#11152c);color:#ffe5a1;font:700 15px Georgia,serif;letter-spacing:.06em;cursor:pointer";
       wrap.append(picture,button);dialog.append(wrap);
-      (document.fullscreenElement||document.body).append(dialog);
-      function finish(){if(!pending)return;seen.add(key);pending=false;dialog.remove();onContinue();}
+      // Already-fullscreen launches (Kuroi and Tunnel after its film) stay in the fullscreen tree.
+      (document.fullscreenElement||document.webkitFullscreenElement||document.body).append(dialog);
+      function finish(){if(!pending)return;seen.add(key);pending=false;if(dialog.open&&dialog.close)dialog.close();dialog.remove();onContinue();}
       button.addEventListener("click",finish,{once:true});
       dialog.addEventListener("cancel",e=>e.preventDefault());
       dialog.addEventListener("keydown",e=>{e.stopPropagation();if(e.key==="Escape")e.preventDefault();});
+      dialog.addEventListener("pointerdown",e=>e.stopPropagation());
+      dialog.addEventListener("pointerup",e=>e.stopPropagation());
       try{dialog.showModal();}catch{dialog.setAttribute("open","");}
       button.focus({preventScroll:true});
       return true;

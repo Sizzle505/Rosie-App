@@ -728,6 +728,10 @@ document.addEventListener('contextmenu',e=>e.preventDefault());
   const aura=document.createElement('img');aura.id='cosmic-shield';aura.className='shield-aura';aura.src=asset('shield');aura.alt='';aura.draggable=false;board.append(aura);
   changeScene(LEVELS[level-1].scene);resize();for(const e of entities)position(e);position(player);positionShield();ui();}
  function start(){
+  // Present in the parent document so the embedded game cannot clip the briefing.
+  let briefing=window.RosieBriefing;
+  try{if(window.parent!==window && window.parent.RosieBriefing)briefing=window.parent.RosieBriefing;}catch(_){}
+  if(phase==='start' && briefing?.present('cosmic',start))return;
   // Request parent arcade fullscreen directly from the launch click,
   // including the iPhone fixed-viewport fallback. New-tab mode is unchanged.
   try{
@@ -740,7 +744,6 @@ document.addEventListener('contextmenu',e=>e.preventDefault());
       result?.catch?.(()=>{});
     }
   }catch(_){}
-  if(phase==='start' && window.RosieBriefing?.present('cosmic',start))return;
   if(victoryOverlay)victoryOverlay.hidden=true;
   veil.classList.remove('has-pause-menu','selecting-sector');
   if($('cosmic-pause-menu'))$('cosmic-pause-menu').hidden=true;

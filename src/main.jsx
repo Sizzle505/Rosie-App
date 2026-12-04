@@ -2260,13 +2260,13 @@ function CaptainRosieGame({ soundOn, requestGameFullscreen, fullscreenExitSequen
   }
 
   function startGame(targetChapter = chapterIndex) {
-    // Mitchell's rule (2026-11-25): every game goes fullscreen when played.
-    requestGameFullscreen?.();
-    audioContext();
     const chosen = typeof targetChapter === "number"
       ? Math.max(0, Math.min(yachtPlayableLimit(unlockedChapter), targetChapter)) : chapterIndex;
     const briefingKey = YACHT_CHAPTERS[chosen].mode === "boss" ? "kuroi" : "yacht";
     if (window.RosieBriefing?.present(briefingKey, () => startGame(chosen))) return;
+    // Enter fullscreen only after the briefing is dismissed, from its click.
+    requestGameFullscreen?.();
+    audioContext();
     if (chosen !== chapterIndex) setChapterIndex(chosen);
     if (ended) setLevelOrder(shuffleCaptainLevelOrder());
     finishedRef.current = false;
