@@ -2265,6 +2265,8 @@ function CaptainRosieGame({ soundOn, requestGameFullscreen, fullscreenExitSequen
     audioContext();
     const chosen = typeof targetChapter === "number"
       ? Math.max(0, Math.min(yachtPlayableLimit(unlockedChapter), targetChapter)) : chapterIndex;
+    const briefingKey = YACHT_CHAPTERS[chosen].mode === "boss" ? "kuroi" : "yacht";
+    if (window.RosieBriefing?.present(briefingKey, () => startGame(chosen))) return;
     if (chosen !== chapterIndex) setChapterIndex(chosen);
     if (ended) setLevelOrder(shuffleCaptainLevelOrder());
     finishedRef.current = false;
@@ -2276,8 +2278,9 @@ function CaptainRosieGame({ soundOn, requestGameFullscreen, fullscreenExitSequen
     streakRef.current = 0;
     comboRef.current = 1;
     // First cargo arrives promptly; later intervals have breathing room.
-    spawnClockRef.current = chosen === 0 ? 350 : 850;
-    bonusTreatClockRef.current = 2500;
+    const openingPace = chosen < 2 ? 50 / 60 : 1;
+    spawnClockRef.current = (chosen === 0 ? 350 : 850) * openingPace;
+    bonusTreatClockRef.current = 2500 * openingPace;
     spawnSequenceRef.current = 0;
     lastWaveRef.current = [];
     laneRef.current = 1;
@@ -2566,7 +2569,7 @@ function CaptainRosieGame({ soundOn, requestGameFullscreen, fullscreenExitSequen
       // setItems() immediately afterward previously lost earned points.
       {
         spawnClockRef.current += tickMs;
-        const phaseSpeed = (phaseKey === "harbor" ? 0 : phaseKey === "riviera" ? .35 : .75) + chapter.pace;
+        const phaseSpeed = ((phaseKey === "harbor" ? 0 : phaseKey === "riviera" ? .35 : .75) + chapter.pace) * (chapterIndex < 2 ? 60 / 50 : 1);
         const next = itemsRef.current.map((item) => {
           const moved = { ...item, y: item.y + (item.speed + phaseSpeed) * yachtMovementMultiplier(item.kind) * movementScale };
           // Kuroi aims at Rosie's current lane as his attack begins. An

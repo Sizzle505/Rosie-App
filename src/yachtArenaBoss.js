@@ -298,7 +298,7 @@ export const ARENA = Object.freeze({
                                 // Every other round-3 delta stands.
   rocketSpeed: 95,
   rocketHitWidth: 5.2,
-  eruptionMs: 6500
+  eruptionMs: 3600
 });
 
 export function arenaPhaseGoal(phase) {

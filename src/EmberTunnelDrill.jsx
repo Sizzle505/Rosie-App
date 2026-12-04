@@ -443,6 +443,7 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
     if(introOpen&&!options.preserveOpening)closeOpening();
     // Mitchell's rule (2026-11-25): every game goes fullscreen when played.
     requestGameFullscreen?.();
+    if(window.RosieBriefing?.present('tunnel',()=>start(requestedStage,options)))return;
     window.clearTimeout(bossVictoryTimer.current);
     bossVictoryTimer.current=null;
     const targetStage=Number.isInteger(requestedStage)?requestedStage:

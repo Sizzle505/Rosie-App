@@ -42,7 +42,7 @@ function makeShell(w, h, rng, big = false) {
   return { particles, ring: { x, y, r: 6, vr: big ? 300 : 210, life: 0, ttl: 620, color } };
 }
 
-export default function KuroiFireworksCanvas({ active, durationMs = 6500 }) {
+export default function KuroiFireworksCanvas({ active, durationMs = 3600 }) {
   const canvasRef = useRef(null);
 
   useEffect(() => {
@@ -78,8 +78,9 @@ export default function KuroiFireworksCanvas({ active, durationMs = 6500 }) {
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
     observer?.observe(parent);
 
-    const volleys = [250, 950, 1700, 2500, 3300];
-    const finaleAt = durationMs - 2100;
+    const showScale = durationMs / 6500;
+    const volleys = [250, 950, 1700, 2500, 3300].map(ms => ms * showScale);
+    const finaleAt = durationMs - 2100 * showScale;
     let volleyIndex = 0;
     let finalePace = 0;
     const start = performance.now();
@@ -114,7 +115,7 @@ export default function KuroiFireworksCanvas({ active, durationMs = 6500 }) {
       if (t >= finaleAt && t < durationMs - 250) {
         finalePace -= dt;
         if (finalePace <= 0) {
-          finalePace = 0.16;
+          finalePace = 0.16 * showScale;
           shells.push(makeShell(w, h, rng, rng() < 0.4));
         }
       }

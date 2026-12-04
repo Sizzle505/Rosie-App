@@ -9,15 +9,18 @@ export const YACHT_RUN_SECONDS = 75;
    the wave count per run and the on-screen density are unchanged. The
    Emperor's Finale (75s) and the boss arena (90s) keep their pace. */
 export const YACHT_QUICKENED_SECONDS = 60;
+export const YACHT_FIRST_TWO_SECONDS = 50;
 const YACHT_LEGACY_SECONDS = YACHT_RUN_SECONDS * .9; // 67.5
 export function yachtCompression(chapterId) {
-  return chapterId === "sakura" || chapterId === "typhoon" || chapterId === "moonlight"
-    ? YACHT_QUICKENED_SECONDS / YACHT_LEGACY_SECONDS : 1;
+  return chapterId === "sakura" || chapterId === "typhoon"
+    ? YACHT_FIRST_TWO_SECONDS / YACHT_LEGACY_SECONDS
+    : chapterId === "moonlight" ? YACHT_QUICKENED_SECONDS / YACHT_LEGACY_SECONDS : 1;
 }
 export function yachtRunSeconds(chapterIndex) {
   const index = Number(chapterIndex);
   if (index === 3) return YACHT_RUN_SECONDS;
   if (index === 4) return 90;
+  if (index === 0 || index === 1) return YACHT_FIRST_TWO_SECONDS;
   return YACHT_QUICKENED_SECONDS;
 }
 export function yachtSceneSeconds(chapterIndex) {

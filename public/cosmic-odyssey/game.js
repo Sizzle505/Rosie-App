@@ -740,6 +740,7 @@ document.addEventListener('contextmenu',e=>e.preventDefault());
       result?.catch?.(()=>{});
     }
   }catch(_){}
+  if(phase==='start' && window.RosieBriefing?.present('cosmic',start))return;
   if(victoryOverlay)victoryOverlay.hidden=true;
   veil.classList.remove('has-pause-menu','selecting-sector');
   if($('cosmic-pause-menu'))$('cosmic-pause-menu').hidden=true;
