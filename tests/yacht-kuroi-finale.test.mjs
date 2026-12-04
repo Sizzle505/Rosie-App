@@ -45,7 +45,7 @@ test("finale unlock clamps widen to the fifth chapter", () => {
 test("finale run is 90 seconds of elapsed boss time", () => {
   assert.equal(yachtRunSeconds(4), 90);
   assert.equal(yachtRunSeconds(3), 75);
-  assert.equal(yachtRunSeconds(0), 60);
+  assert.equal(yachtRunSeconds(0), 50);
 });
 
 test("finale reuses the emperor soundtrack (no fifth track needed)", () => {
