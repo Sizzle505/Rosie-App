@@ -240,7 +240,7 @@ test("Every lane chapter has distinct scene names matching its five artworks",()
    assert.equal(chapter.sceneTitles.length,5);
    assert.equal(new Set(chapter.sceneTitles).size,5);
    for(let index=0;index<5;index++){
-     const scene=yachtSceneFor(YACHT_CHAPTERS.findIndex(c=>c.id===chapter.id),index*15);
+     const scene=yachtSceneFor(YACHT_CHAPTERS.findIndex(c=>c.id===chapter.id),index*yachtRunSeconds(YACHT_CHAPTERS.findIndex(c=>c.id===chapter.id))/5);
      assert.equal(scene.name,chapter.sceneTitles[index]);
      assert.equal(scene.background,chapter.scenes[index]);
      used.add(scene.name);
@@ -343,7 +343,7 @@ test("Travel speed variation is tight and obstacles cannot run down fresh treats
       "A new hazard must never catch a slower collectible on approach");
     // Quickened chapters (sakura/typhoon/moonlight) fly 1/0.889x faster;
     // the Emperor's Finale keeps the original speed envelope.
-    const speedCap = yachtCompression(chapter) < 1 ? 2.55 : 2.25;
+    const speedCap = 2.25 / yachtCompression(chapter);
     assert.ok(Math.min(...hazards)>=1.9 && Math.max(...treats)<=speedCap);
   }
 });

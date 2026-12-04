@@ -1,0 +1,37 @@
+name: Import approved Captain briefings
+on:
+  push:
+    branches: [captain-briefings-20261204]
+    paths: ['.github/workflows/captain-briefing-asset-import.yml']
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364fcd758a
+      - name: Import and validate approved public artwork
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd public/briefings
+          for f in cosmic-desktop cosmic-iphone kuroi-desktop kuroi-iphone tunnel-desktop tunnel-iphone yacht-desktop yacht-iphone; do
+            curl --fail --silent --show-error --location --retry 2 --max-time 30 "https://sb-16y368wh2nf8.vercel.run/${f}.webp" -o "${f}.webp"
+          done
+          sha256sum -c <<'HASHES'
+          eb7896afe64768a74bcc74b34b4dab83b68c8a0334080265ba27440ef76270f4  cosmic-desktop.webp
+          b744afc6b01f27f5281910b3397b419da664f466617a03e3b066cbd4e43417bf  cosmic-iphone.webp
+          ba02450980737fa7b5402e4373f3e674f1a63001d78dad8888b8d903cd21137d  kuroi-desktop.webp
+          a6aabae754b41f6f23b8161a4dc99be8fc81cd3e776658d0e39b68642a441a9b  kuroi-iphone.webp
+          1d1bc7449004513b24045aa09c88f7d499548918c5b9e45dadd071c015a45a98  tunnel-desktop.webp
+          ce154896b0b03eb3e609452978a652b84f55d01928913056b928cccc3622a0df  tunnel-iphone.webp
+          f069390a7b50259f09bbe5b8bcfcbce641b39e3c312286d88ffa8ef1aaf636b4  yacht-desktop.webp
+          b4567eb4d1d4e40680e49fdb5fa8194a3467038c466da10a06a3fae7f54bb0f1  yacht-iphone.webp
+          HASHES
+          cd ../..
+          node --test src/yachtDashExpansion.test.js
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add public/briefings/*.webp
+          git commit -m "Integrate eight approved Captain briefing assets"
+          git push origin HEAD:captain-briefings-20261204
