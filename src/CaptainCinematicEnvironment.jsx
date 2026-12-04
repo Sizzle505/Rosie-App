@@ -19,7 +19,7 @@ export default function CaptainCinematicEnvironment({ underway, boost, streak, t
   }, []);
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || reduceMotion) return undefined;
+    if (!video || reduceMotion || smallPortrait) return undefined;
     const syncVisibility = () => {
       if (document.hidden) video.pause();
       else video.play().catch(() => { /* static painting remains visible */ });
@@ -49,7 +49,7 @@ export default function CaptainCinematicEnvironment({ underway, boost, streak, t
   ].filter(Boolean).join(" ");
   return (
     <div className={atmosphere} aria-hidden="true">
-      <video
+      {!smallPortrait && <video
         key={composition}
         ref={videoRef}
         className="captain-cinematic-water"
@@ -58,7 +58,7 @@ export default function CaptainCinematicEnvironment({ underway, boost, streak, t
         disablePictureInPicture
         src={`/captain-motion/captain-${composition}-water.${motionFormat}`}
         onCanPlay={(event) => { if (!document.hidden) event.currentTarget.play().catch(() => {}); }}
-      />
+      />}
       <img
         key={`mist-${composition}`}
         className="captain-cinematic-mist"

@@ -497,6 +497,20 @@ export function yachtNearMiss(item, lane) {
 /* Exactly one emergency cargo chest may appear per new chapter, after the
  * first major obstacles. It repairs one hull, recharges Turbo and awards points.
  * The original Sakura game and its pickup frequencies are left intact. */
+// All lane-game images are warmed before their first on-course appearance.
+export function yachtPickupArtPaths(chapterId) {
+  const paths = new Set(["/captain-pickup-tennis.webp", "/captain-pickup-bone.webp", "/captain-pickup-buoy.webp", "/yacht-dash/pickups/sakura-golden-cheese.png"]);
+  if (chapterId === "sakura") return [...paths];
+  for (let sequence=0; sequence<100; sequence++) {
+    for (const item of yachtWaveFor(chapterId, sequence, () => 1)) if (item.asset) paths.add(item.asset);
+  }
+  if (chapterId === "moonlight" || chapterId === "emperor") {
+    paths.add("/yacht-dash/kuroi/kuroi-turn-port.webp");
+    paths.add("/yacht-dash/kuroi/kuroi-turn-starboard.webp");
+  }
+  return [...paths];
+}
+
 export function yachtWaveFor(chapterId, sequence, randomIndex) {
   if (chapterId === "sakura") return [];
   if (!SMALL_HAZARDS[chapterId]) return [collection("ball", randomIndex(3))];

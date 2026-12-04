@@ -40,7 +40,7 @@ import CaptainLevelScenery from "./CaptainLevelScenery.jsx";
 import { CaptainScenicPainting, useCaptainSceneryTransition } from "./CaptainSceneryTransition.jsx";
 import CaptainLotusGust from "./CaptainLotusGust.jsx";
 import { CAPTAIN_LEVELS, shuffleCaptainLevelOrder } from "./captainLevels.js";
-import { YACHT_CHAPTERS, YACHT_CHAPTER_GOALS, YACHT_CHAPTER_PHASES, YACHT_PLAYTEST_ALL_LEVELS, yachtPlayableLimit, yachtSceneFor, yachtRunSeconds, yachtSceneSeconds, yachtSceneIndex, yachtMovementMultiplier, yachtWaveFor, yachtPacedWaveFor, yachtFollowUpRewardLane, yachtUnlockedLevel, yachtNextUnlocked, yachtMedalsFor, yachtNextMedalHint, parseYachtRecords, updateYachtRecords, isYachtHazard, yachtTouchesHazard, yachtNearMiss, yachtCatchStart, yachtApproachAt, yachtPickupApproachAt, yachtBonusTreatLane, yachtSakuraDelivery, yachtSpawnInterval, yachtObjectSpeed, yachtAssetScale, yachtRivalSpriteFor, yachtRivalAttackLane, YACHT_EXTRA_TREAT_MS, yachtExtraTreatMs, YACHT_CLEAN_PASS_POINTS, YACHT_CLEAN_PASS_TURBO, yachtClampLane, yachtSwipeSteps, yachtThreatForecast, yachtCanTakeHit, YACHT_IMPACT_GRACE_MS } from "./yachtDashExpansion.js";
+import { YACHT_CHAPTERS, YACHT_CHAPTER_GOALS, YACHT_CHAPTER_PHASES, YACHT_PLAYTEST_ALL_LEVELS, yachtPlayableLimit, yachtSceneFor, yachtRunSeconds, yachtSceneSeconds, yachtSceneIndex, yachtMovementMultiplier, yachtWaveFor, yachtPacedWaveFor, yachtFollowUpRewardLane, yachtUnlockedLevel, yachtNextUnlocked, yachtMedalsFor, yachtNextMedalHint, parseYachtRecords, updateYachtRecords, isYachtHazard, yachtTouchesHazard, yachtNearMiss, yachtCatchStart, yachtApproachAt, yachtPickupApproachAt, yachtBonusTreatLane, yachtSakuraDelivery, yachtPickupArtPaths, yachtSpawnInterval, yachtObjectSpeed, yachtAssetScale, yachtRivalSpriteFor, yachtRivalAttackLane, YACHT_EXTRA_TREAT_MS, yachtExtraTreatMs, YACHT_CLEAN_PASS_POINTS, YACHT_CLEAN_PASS_TURBO, yachtClampLane, yachtSwipeSteps, yachtThreatForecast, yachtCanTakeHit, YACHT_IMPACT_GRACE_MS } from "./yachtDashExpansion.js";
 import { ARENA, ARENA_BACKGROUNDS, ARENA_SPRITES, ARENA_FURNITURE, arenaInitial, arenaFinaleStart, arenaStep, arenaFacing, arenaPhaseGoal, arenaBackgroundIndex, arenaSpriteNormStyle } from "./yachtArenaBoss.js";
 import { ArenaJoystickInput, arenaJoystickKnobOffset, arenaJoystickVector,
   arenaJoystickZoneContains } from "./yachtArenaTouchInput.js";
@@ -1496,8 +1496,20 @@ function GoldenCheeseIcon({ compact = false }) {
   );
 }
 
+// Keep the real sprite as the primary visual; the course wrapper displays an
+// emergency marker until the browser has actually decoded the image.
+function markYachtArtReady(event) {
+  const img = event.currentTarget;
+  img.dataset.yachtReady = "true";
+  delete img.dataset.yachtFallbackTried;
+}
+function markYachtArtMissing(event) {
+  delete event.currentTarget.dataset.yachtReady;
+}
+
 function YachtGoldenCheeseIcon() {
   return <img className="yacht-golden-cheese-art" src="/yacht-dash/pickups/sakura-golden-cheese.png"
+    onLoad={markYachtArtReady} onError={markYachtArtMissing}
     alt="" aria-hidden="true" draggable="false" />;
 }
 
@@ -1509,6 +1521,7 @@ function CaptainPickupIcon({ kind }) {
   };
   return <img className={"pickup-art pickup-art-" + kind}
     src={images[kind] || images.ball}
+    onLoad={markYachtArtReady} onError={markYachtArtMissing}
     alt="" aria-hidden="true" draggable="false" />;
 }
 
@@ -1518,11 +1531,14 @@ function YachtHazardArt({ item }) {
   return <img
     className="pickup-art yacht-hazard-art" src={source}
     alt="" aria-hidden="true" draggable="false" decoding="async"
+    onLoad={markYachtArtReady}
     onError={(event) => {
       // Preserve the obstacle's silhouette and footprint if an asset fails
       // to decode instead of showing an invisible horizontal remnant.
       const img = event.currentTarget;
-      img.onerror = null;
+      delete img.dataset.yachtReady;
+      if (img.dataset.yachtFallbackTried === "true") return;
+      img.dataset.yachtFallbackTried = "true";
       img.src = item.footprint === "arch" ? "/yacht-dash/kuroi/torii-passage.webp"
         : item.footprint === "wide" ? "/yacht-dash/obstacles/reef-rocks.webp"
         : item.kind === "rival" ? "/yacht-dash/kuroi/kuroi-charge.webp"
@@ -1864,6 +1880,14 @@ function finaleOffsetRequested() {
   return false;
 }
 
+// These large decorative trees do not depend on individual cargo positions.
+const MemoCaptainScenicPainting = React.memo(CaptainScenicPainting);
+const MemoCaptainCinematicEnvironment = React.memo(CaptainCinematicEnvironment);
+const MemoCaptainLevelScenery = React.memo(CaptainLevelScenery);
+const MemoCaptainLotusGust = React.memo(CaptainLotusGust);
+const MemoCaptainCourseMotion = React.memo(CaptainCourseMotion);
+const MemoCaptainYachtArt = React.memo(CaptainYachtArt);
+
 function CaptainRosieGame({ soundOn, requestGameFullscreen, fullscreenExitSequence = 0 }) {
   const [wideConsole,setWideConsole] = useState(()=>window.matchMedia("(min-width:1100px) and (min-height:650px) and (orientation:landscape)").matches);
   useEffect(()=>{
@@ -2057,6 +2081,24 @@ function CaptainRosieGame({ soundOn, requestGameFullscreen, fullscreenExitSequen
   const runSeconds = yachtRunSeconds(chapterIndex);
   const chapter = YACHT_CHAPTERS[chapterIndex];
   const isBoss = chapter.mode === "boss";
+  useEffect(() => {
+    if (isBoss) return undefined;
+    let cancelled = false;
+    const queue = yachtPickupArtPaths(chapter.id);
+    // At most two simultaneous decodes; avoid a large mobile memory spike.
+    const retained = [];
+    const warm = async () => {
+      while (!cancelled && queue.length) {
+        const image = new Image();
+        image.decoding = "async";
+        retained.push(image);
+        image.src = queue.shift();
+        try { await image.decode(); } catch { /* visible marker remains available */ }
+      }
+    };
+    void warm(); void warm();
+    return () => { cancelled = true; retained.length = 0; };
+  }, [chapter.id, isBoss]);
   // Boss mode has no countdown: TIME counts up from the run start, and the
   // course phase follows the arena fight's phase (0/1/2), not the clock.
   const elapsed = isBoss ? bossElapsed : Math.max(0, runSeconds - timeLeft);
@@ -3471,8 +3513,8 @@ function CaptainRosieGame({ soundOn, requestGameFullscreen, fullscreenExitSequen
           onPointerCancel={() => { touchStartRef.current = null; }}
           onLostPointerCapture={() => { touchStartRef.current = null; }}
         >
-          {!isBoss && <CaptainScenicPainting scene={scenery} />}
-          {!isBoss && <CaptainCinematicEnvironment
+          {!isBoss && <MemoCaptainScenicPainting scene={scenery} />}
+          {!isBoss && <MemoCaptainCinematicEnvironment
             underway={running && !paused}
             boost={boost}
             streak={streak}
@@ -3481,9 +3523,9 @@ function CaptainRosieGame({ soundOn, requestGameFullscreen, fullscreenExitSequen
             eventPulse={eventPulse}
             eventKind={eventKind}
           />}
-          {!isBoss && <CaptainLevelScenery scene={scenery} underway={running && !paused} boost={boost} />}
-          {!isBoss && <CaptainLotusGust underway={running && !paused} />}
-          {!isBoss && <CaptainCourseMotion phaseKey={phaseKey} underway={running && !paused} boost={boost} />}
+          {!isBoss && <MemoCaptainLevelScenery scene={scenery} underway={running && !paused} boost={boost} />}
+          {!isBoss && <MemoCaptainLotusGust underway={running && !paused} />}
+          {!isBoss && <MemoCaptainCourseMotion phaseKey={phaseKey} underway={running && !paused} boost={boost} />}
           {isBoss && (() => {
             const view = arenaView;
             const k = view.kuroi;
@@ -3780,6 +3822,7 @@ function CaptainRosieGame({ soundOn, requestGameFullscreen, fullscreenExitSequen
                 data-yacht-art={item.asset?.split("/").pop()?.replace(".webp", "")}
                 aria-label={item.label}
               >
+                <span className={"yacht-item-fallback" + (isYachtHazard(item.kind) ? " is-hazard" : "") + (arch ? " is-arch" : "")} aria-hidden="true">{arch ? <><i>!</i><i>!</i></> : ({ball:"BALL",treat:"TREAT",cheese:"CHEESE",supply:"SUPPLY",rival:"KUROI"}[item.kind] || "!")}</span>
                 {arch ? <div className="yacht-arch-art"><YachtHazardArt item={item} /></div> :
                   item.kind === "cheese" ? <YachtGoldenCheeseIcon /> : item.asset
                   ? <YachtHazardArt item={item} /> : <CaptainPickupIcon kind={item.kind} />}
@@ -3799,7 +3842,7 @@ function CaptainRosieGame({ soundOn, requestGameFullscreen, fullscreenExitSequen
           {!isBoss && <div className={"captain-yacht lane-" + lane + (boost ? " yacht-boost" : "") +
             (hullRecovering ? " yacht-hull-recovering" : "") +
             (ramImpact ? " yacht-kuroi-rammed" : "")}>
-            <CaptainYachtArt boost={boost} />
+            <MemoCaptainYachtArt boost={boost} />
           </div>}
           {!isBoss && ramImpact && (
             <div className={"yacht-kuroi-collision yacht-kuroi-collision-lane-" + ramImpact.lane}
