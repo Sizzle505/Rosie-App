@@ -10,7 +10,7 @@ async function clickIf(loc){if(await loc.isVisible().catch(()=>false))await loc.
 async function sample(frame,game,ms=8500){
   return frame.evaluate(({game,ms})=>new Promise(resolve=>{
     const times=[],updates=[];let last=null,frameId=0,stopped=false;
-    const selector=game==='yacht'?'.sea-pickup':game==='kuroi'?'.yacht-arena-actor':game==='cosmic'?'#board .entity':null;
+    const selector=game==='yacht'?'.sea-pickup':game==='kuroi'?'.yacht-arena-actor':game==='cosmic'?'#board .sprite':null;
     let observer,oldTransform,ctx;
     if(selector){
       observer=new MutationObserver(records=>{
@@ -82,7 +82,7 @@ async function run(label,base,game){
         await page.keyboard.down(key);await sleep(480);await page.keyboard.up(key);await sleep(530);}
     };
     const [stats]=await Promise.all([sample(frame,game),input()]);
-    const stillActive=await active.isVisible();
+    const stillActive=game==='cosmic'?await frame.locator('#veil.hidden').count()>0:game==='tunnel'?await active.isVisible()&&await active.isEnabled():await active.isVisible();
     const result={label,game,device:mobile?'iPhone-sized WebKit':'Desktop Chromium',...stats,stillActive,errors,assetErrors:[...new Set(assets)]};
     console.log('CAPTAIN_BENCHMARK '+JSON.stringify(result));
     results.push(result);
