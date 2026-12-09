@@ -623,6 +623,10 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
       try{
       const delta=last?Math.min((ts-last)/1000,.20):0;last=ts;
       if(!onscreen.current||document.hidden)return;
+      // IntersectionObserver also reports geometrically visible, hidden cabinets.
+      // Do not paint a hidden preview while another game owns fullscreen.
+      const activeCabinet=document.querySelector('.captain-fullscreen-frame.is-expanded');
+      if(activeCabinet&&!activeCabinet.contains(canvas.current))return;
       // Pause screens do not need full-speed redraw. On low-frame-rate iPads
       // the simulation uses 45ms substeps to preserve collision/warning order,
       // but may advance up to 200ms of real time per actual rendered frame.
@@ -898,10 +902,17 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
       if(el.width!==width)el.width=width;
       if(el.height!==height)el.height=height;
     };
-    const obs=new ResizeObserver(resize);
+    // Never mutate canvas backing dimensions inside a ResizeObserver delivery.
+    // Coalesce resize notifications into one separate animation frame.
+    let resizeFrame=0;
+    const scheduleResize=()=>{
+      if(resizeFrame||!alive)return;
+      resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;if(alive)resize();});
+    };
+    const obs=new ResizeObserver(scheduleResize);
     if(canvas.current)obs.observe(canvas.current);
     resize();raf=requestAnimationFrame(render);
-    return ()=>{alive=false;cancelAnimationFrame(raf);obs.disconnect();observer.disconnect();
+    return ()=>{alive=false;cancelAnimationFrame(raf);cancelAnimationFrame(resizeFrame);obs.disconnect();observer.disconnect();
       window.clearTimeout(bossVictoryTimer.current);
       document.removeEventListener("keydown",onKeys);document.removeEventListener("keyup",onKeys);
       window.removeEventListener("blur",onBlur);sound.current?.close?.();
