@@ -522,21 +522,29 @@ function vehicle(c,s,portrait,assets={},horizontalCorrection=1) {
   c.restore();
 }
 export function paintDrill(c,s,portrait,particles=[],assets={},horizontalCorrection=1) {
+  const profile=typeof window!=="undefined"?window.__captainTunnelProfile:null;
+  let stamp=profile?performance.now():0;
+  const lap=profile?(name)=>{const now=performance.now();const v=profile[name]||(profile[name]={calls:0,ms:0,max:0});const elapsed=now-stamp;v.calls++;v.ms+=elapsed;v.max=Math.max(v.max,elapsed);stamp=now;}:()=>{};
   c.clearRect(0,0,W,H);
   // During a boss the arena is the scenic base; otherwise the route scenery.
   if(s.boss)paintBossArena(c,s,assets);
   else scenery(c,s,assets);
+  lap("scenery");
   wallDepth(c,s);
+  lap("wallDepth");
   // Establish the continuous wall first. The sculptural obstacle pass must be
   // last within terrain painting; the old ordering drew a ribbon over every
   // transition core and left the course looking obstacle-free.
   // Ribbons and sculptural route scenery are suppressed during a boss: the
   // arena is the scenery there, and they would double its walls.
   if(!s.boss){
-    if (!paintTunnelRibbons(c,s,assets)) paintNaturalTunnel(c,s,assets);
+    if (!paintTunnelRibbons(c,s,assets)) {paintNaturalTunnel(c,s,assets);lap("naturalTerrain");}
+    else lap("ribbonTerrain");
     paintSculpturalTunnel(c,s,assets);
+    lap("sculpturalTerrain");
   }
   paintGates(c,s,assets);
+  lap("gates");
   // Boss combat freezes and disables the normal tunnel's objects. Do not
   // leave collectible gems or dangerous-looking inactive obstacles floating
   // in front of the guardian and misleading the player.
@@ -547,12 +555,14 @@ export function paintDrill(c,s,portrait,particles=[],assets={},horizontalCorrect
     for(const o of s.objects) if(o.x>=s.scroll-100&&o.x<s.scroll+W+100 && o.kind!=="rock"&&o.kind!=="spike")pickup(c,o,s,assets);
     for(const o of s.objects) if(o.x>=s.scroll-100&&o.x<s.scroll+W+100 && (o.kind==="rock"||o.kind==="spike"))hazard(c,o,s,assets);
   }
+  lap("objects");
   paintTurboWorldStreaks(c,s,W,H);
   paintExpeditionBoss(c,s,W,H,assets);
   paintBossRewards(c,s,assets);
   paintExcavationUnderlay(c,s);
   vehicle(c,s,portrait,assets,horizontalCorrection);
   paintExcavationTip(c,s);
+  lap("vehicleAndBoss");
   // Round 10b: as she enters the exit gate, the opening's darkness
   // swallows the drill — a soft dark radial at the gate mouth, drawn
   // over the vehicle and growing with enterProgress, on top of the
@@ -603,4 +613,5 @@ export function paintDrill(c,s,portrait,particles=[],assets={},horizontalCorrect
   const shade=c.createLinearGradient(0,0,W,0);
   shade.addColorStop(0,"rgba(9,9,17,.21)");shade.addColorStop(.35,"rgba(9,9,17,0)");shade.addColorStop(1,"rgba(9,9,17,.16)");
   c.fillStyle=shade;c.fillRect(0,0,W,H);
+  lap("particlesAndFinish");
 }
