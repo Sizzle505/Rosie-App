@@ -81,9 +81,22 @@ async function run(label,base,game){
       for(let i=0;i<8;i++){const key=game==='tunnel'?(i%2?'ArrowUp':'ArrowDown'):(i%2?'ArrowLeft':'ArrowRight');
         await page.keyboard.down(key);await sleep(480);await page.keyboard.up(key);await sleep(530);}
     };
+    if(game==='tunnel')await frame.evaluate(()=>{window.__captainTunnelProfile={};});
     const [stats]=await Promise.all([sample(frame,game),input()]);
+    const diagnostics=await frame.evaluate(game=>{
+      if(game==='tunnel'){
+        const canvas=document.querySelector('.ember-canvas'),rect=canvas?.getBoundingClientRect();
+        const profile=window.__captainTunnelProfile;
+        delete window.__captainTunnelProfile;
+        return {canvasPixels:canvas?canvas.width*canvas.height:null,
+          canvasSize:canvas?[canvas.width,canvas.height]:null,cssSize:rect?[rect.width,rect.height]:null,
+          painterProfile:profile};
+      }
+      if(game==='cosmic')return {phase:document.querySelector('#veil')?.dataset.phase,title:document.querySelector('#veil-title')?.textContent,lives:document.querySelector('#lives')?.textContent,message:document.querySelector('#message')?.textContent};
+      return {};
+    },game);
     const stillActive=game==='cosmic'?await frame.locator('#veil.hidden').count()>0:game==='tunnel'?await active.isVisible()&&await active.isEnabled():await active.isVisible();
-    const result={label,game,device:mobile?'iPhone-sized WebKit':'Desktop Chromium',...stats,stillActive,errors,assetErrors:[...new Set(assets)]};
+    const result={label,game,device:mobile?'iPhone-sized WebKit':'Desktop Chromium',...stats,diagnostics,stillActive,errors,assetErrors:[...new Set(assets)]};
     console.log('CAPTAIN_BENCHMARK '+JSON.stringify(result));
     results.push(result);
   }catch(e){const result={label,game,error:String(e),errors,assetErrors:[...new Set(assets)]};console.log('CAPTAIN_BENCHMARK '+JSON.stringify(result));results.push(result);}
