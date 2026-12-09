@@ -2574,7 +2574,7 @@ function CaptainRosieGame({ soundOn, requestGameFullscreen, fullscreenExitSequen
   }, [phaseKey, running]);
 
   useEffect(() => {
-    if (!running || paused) return undefined;
+    if (!running || paused || isBoss) return undefined;
 
     // Keep simulation time independent of display refresh and preserve world speed.
     // 30 Hz on touch devices to limit React work; 60 Hz on desktop.
@@ -2838,7 +2838,7 @@ function CaptainRosieGame({ soundOn, requestGameFullscreen, fullscreenExitSequen
     });
 
     return stopTick;
-  }, [running, paused, phaseKey, chapter.id]);
+  }, [running, paused, phaseKey, chapter.id, isBoss]);
 
   // --- Kuroi EPIC ARENA: input, tick, and event application. ---
   function readArenaInput() {
