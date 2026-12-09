@@ -298,9 +298,8 @@ document.addEventListener('contextmenu',e=>e.preventDefault());
   // its top and bottom are not severed near the maze's outer rows.
   const bubbleWidth=box.width*1.04,bubbleHeight=box.height*1.10;
   const cx=box.x+box.width*.49,cy=box.y+box.height*.51;
-  el.style.width=bubbleWidth+'px';el.style.height=bubbleHeight+'px';
-  el.style.left=(cx-bubbleWidth/2)+'px';
-  el.style.top=(cy-bubbleHeight/2)+'px';
+  const values={width:bubbleWidth+'px',height:bubbleHeight+'px',left:(cx-bubbleWidth/2)+'px',top:(cy-bubbleHeight/2)+'px'};
+  for(const [key,value] of Object.entries(values))if(el.style[key]!==value)el.style[key]=value;
   el.classList.toggle('active',active);
  }
  function changeScene(next){
@@ -938,7 +937,8 @@ document.addEventListener('contextmenu',e=>e.preventDefault());
   }
   const el=$('aim-indicator');
   if(el){
-    el.textContent=target?`LOCK: ${target.name.split(' ')[0].toUpperCase()}`:`AIM: ${aimFacing.toUpperCase()}`;
+    const label=target?`LOCK: ${target.name.split(' ')[0].toUpperCase()}`:`AIM: ${aimFacing.toUpperCase()}`;
+    if(el.textContent!==label)el.textContent=label;
     el.classList.toggle('locked',!!target);
   }
  }
@@ -1162,7 +1162,9 @@ document.addEventListener('contextmenu',e=>e.preventDefault());
   maybeFiendAttack(e,now);
  }
  function tick(now){
-  loopId=requestAnimationFrame(tick);if(phase!=='playing')return;lastTick=now;
+  loopId=requestAnimationFrame(tick);if(phase!=='playing'||document.hidden)return;lastTick=now;
+  // The game is same-origin with its host. Standalone launches remain supported.
+  try{(window.RosieCaptainPerf||window.parent.RosieCaptainPerf)?.mark('Cosmic Odyssey',performance.now(),1000/60)}catch{}
   if(pendingStep&&now>pendingUntil)pendingStep=false;
   if(now>=nextMoveAt&&(pendingStep||heldDir||gamepadDir)){
     const dir=pendingStep?wantFacing:(heldDir||gamepadDir);
@@ -1172,7 +1174,8 @@ document.addEventListener('contextmenu',e=>e.preventDefault());
   if(boostUntil&&now>=boostUntil)endBoost();
   updateEnemyShots(now);updateAimPreview();
   positionShield(now);
-  player.el.style.opacity=now<protectedUntil&&Math.floor(now/220)%2===0?'.87':'1';
+  const opacity=now<protectedUntil&&Math.floor(now/220)%2===0?'0.87':'1';
+  if(player.el.style.opacity!==opacity)player.el.style.opacity=opacity;
  }
  // A single continuous requestAnimationFrame loop rather than per-enemy timers.
  function controls(){
