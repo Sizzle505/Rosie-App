@@ -14,6 +14,7 @@ const U_SCALE = 0.94;
 const LIMIT = 36000;
 const ARC_STEP = 10;
 const lit = image => Boolean(image?.complete && image.naturalWidth > 0);
+const edgeY = (x, side) => tunnelCenter(x) + side * tunnelRadius(x);
 
 export function sampleTunnelEdge(worldX, side) {
   const center = tunnelCenter(worldX);
@@ -40,9 +41,9 @@ function arcTable(side) {
   if (arcTables.has(side)) return arcTables.get(side);
   const n = Math.ceil(LIMIT / ARC_STEP);
   const values = new Float64Array(n + 1);
-  let previous = sampleTunnelEdge(0, side).y;
+  let previous = edgeY(0, side);
   for (let i = 1; i <= n; i++) {
-    const y = sampleTunnelEdge(i * ARC_STEP, side).y;
+    const y = edgeY(i * ARC_STEP, side);
     values[i] = values[i - 1] + Math.hypot(ARC_STEP, y - previous);
     previous = y;
   }
@@ -65,25 +66,26 @@ function paintRibbon(c, scroll, side, image) {
   if (!list.length) return false;
   const tile = list[0].naturalWidth;
   const depth = EDGE_DEPTH;
+  let y0 = edgeY(scroll - SAMPLES * 2, side);
+  let u0 = arc(scroll - SAMPLES * 2, side) * U_SCALE;
   for (let x = -SAMPLES * 2; x < DRILL_WIDTH + SAMPLES * 2; x += SAMPLES) {
     const xNext = Math.min(DRILL_WIDTH + SAMPLES * 2, x + SAMPLES);
-    const a = sampleTunnelEdge(scroll + x, side);
-    const b = sampleTunnelEdge(scroll + xNext, side);
-    const dx = xNext - x, dy = b.y - a.y;
+    const y1 = edgeY(scroll + xNext, side);
+    const dx = xNext - x, dy = y1 - y0;
     const seg = Math.hypot(dx, dy);
     const tx = dx / seg, ty = dy / seg;
     const nx = -side * ty, ny = side * tx;
-    const u0 = arc(scroll + x, side) * U_SCALE;
     const u1 = arc(scroll + xNext, side) * U_SCALE;
     const span = u1 - u0;
     // One affine transform per shared pair of vertices; slice only the
     // purpose-extracted, registered, SEAM-REPAIRED material (never scenery).
     c.save();
-    c.transform(tx, ty, nx, ny, x, a.y);
+    c.transform(tx, ty, nx, ny, x, y0);
     let drawn = 0;
     while (drawn < span - 0.0001) {
       const globalU = u0 + drawn;
-      const img = list[Math.floor(globalU / tile) % list.length];
+      const idx = Math.floor(globalU / tile);
+      const img = list[((idx % list.length) + list.length) % list.length];
       const u = ((globalU % tile) + tile) % tile;
       const take = Math.min(span - drawn, tile - u);
       const at = seg * drawn / span;
@@ -95,6 +97,8 @@ function paintRibbon(c, scroll, side, image) {
       drawn += take;
     }
     c.restore();
+    y0 = y1;
+    u0 = u1;
   }
   return true;
 }
@@ -139,7 +143,7 @@ export function paintTunnelRibbons(c, s, assets) {
     c.save();
     c.beginPath();
     for (let x = -4; x < DRILL_WIDTH + 5; x += 8) {
-      const y = sampleTunnelEdge(s.scroll + x, side).y;
+      const y = edgeY(s.scroll + x, side);
       if (x === -4) c.moveTo(x, y); else c.lineTo(x, y);
     }
     c.strokeStyle = "rgba(18, 10, 13, 0.11)";
