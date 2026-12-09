@@ -612,6 +612,7 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
     document.addEventListener("keyup",onKeys);
     window.addEventListener("blur",onBlur);
     let raf=0,last=0,lastIdleDraw=0,alive=true;
+    let cachedCanvas=null,cachedContext=null,aspectCorrection=1;
     const render=(ts)=>{
       if(!alive)return;
       // Defense in depth (tidy round): a throw anywhere in a frame must
@@ -869,15 +870,14 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
       }
       const el=canvas.current;
       if(el){
-        const context=el.getContext("2d");
+        if(cachedCanvas!==el){cachedCanvas=el;cachedContext=el.getContext("2d");}
+        const context=cachedContext;
         if(context){
           context.setTransform(el.width/DRILL_WIDTH,0,0,el.height/DRILL_HEIGHT,0,0);
           // The stage uses different aspect ratios on desktop and phones. Correct the
           // vehicle's horizontal scale without changing gameplay or stretching the art.
-          const rect=el.getBoundingClientRect();
-          const correction=Math.max(.50,Math.min(1.70,
-            (rect.height/DRILL_HEIGHT)/Math.max(.001,rect.width/DRILL_WIDTH)));
-          paintDrill(context,s,portrait.current,particles.current,artRef.current,correction);
+          paintDrill(context,s,portrait.current,particles.current,artRef.current,aspectCorrection);
+          if(modeRef.current==="running")window.RosieCaptainPerf?.mark("Tunnel Drill",ts,1000/60);
         }
       }
       }finally{
@@ -887,6 +887,8 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
     const resize=()=>{
       const el=canvas.current;if(!el)return;
       const rect=el.getBoundingClientRect();
+      if(rect.width>0&&rect.height>0)aspectCorrection=Math.max(.50,Math.min(1.70,
+        (rect.height/DRILL_HEIGHT)/Math.max(.001,rect.width/DRILL_WIDTH)));
       // A 2.6MP retina canvas at tablet dimensions can starve RAF on WebKit.
       // Cap backing pixels without resizing the visible playfield or hitboxes.
       const area=Math.max(1,rect.width*rect.height);
