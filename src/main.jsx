@@ -33,6 +33,7 @@ import "./ipad-fortune-cheese.css";
 import { CHEESE_PREVIEW_MS, CHEESE_SPRINT_MS, secondsUntilDeadline, beforeDeadline } from "./cheeseSprint.js";
 import Captain2Game from "./captain2.jsx";
 import AxisJoystick from "./AxisJoystick.jsx";
+import { startCaptainFrameLoop } from "./captainFrameLoop.js";
 import EmberTunnelDrill from "./EmberTunnelDrill.jsx";
 import CaptainPauseMenu from "./CaptainPauseMenu.jsx";
 import CaptainCinematicEnvironment from "./CaptainCinematicEnvironment.jsx";
@@ -2575,18 +2576,19 @@ function CaptainRosieGame({ soundOn, requestGameFullscreen, fullscreenExitSequen
   useEffect(() => {
     if (!running || paused) return undefined;
 
-    // A modestly longer mobile cadence substantially reduces paint pressure on
-    // iPhone while preserving the same world speed and pickup timings.
-    const tickMs = window.matchMedia?.("(max-width: 720px)").matches ? 84 : 70;
+    // Keep simulation time independent of display refresh and preserve world speed.
+    // 30 Hz on touch devices to limit React work; 60 Hz on desktop.
+    const tickMs = 1000 / (window.matchMedia?.("(pointer: coarse)").matches ? 30 : 60);
     const movementScale = tickMs / 70;
 
-    const tick = window.setInterval(() => {
+    const stopTick = startCaptainFrameLoop(tickMs, (now) => {
       // A timer victory or hull loss can finish just before an interval fires.
       // Never award post-finish cargo or apply another collision.
       if (finishedRef.current) return;
       // The boss chapter is the Kuroi EPIC ARENA: its own tick effect
       // drives the arena machine; the lane world stays out of it entirely.
       if (isBoss) return;
+      window.RosieCaptainPerf?.mark("Yacht Dash", now, tickMs);
       if (hullGraceRemainingRef.current > 0) {
         hullGraceRemainingRef.current = Math.max(0, hullGraceRemainingRef.current - tickMs);
         if (hullGraceRemainingRef.current === 0) setHullRecovering(false);
@@ -2833,9 +2835,9 @@ function CaptainRosieGame({ soundOn, requestGameFullscreen, fullscreenExitSequen
           window.navigator.vibrate?.([55, 35, 55]);
         }
       }
-    }, tickMs);
+    });
 
-    return () => window.clearInterval(tick);
+    return stopTick;
   }, [running, paused, phaseKey, chapter.id]);
 
   // --- Kuroi EPIC ARENA: input, tick, and event application. ---
@@ -3070,10 +3072,11 @@ function CaptainRosieGame({ soundOn, requestGameFullscreen, fullscreenExitSequen
     // convention inherited from the lane loop, which sampled touch
     // input at ~12Hz and made touch steering feel unresponsive.
     // The arena is DOM sprites (the same loop desktop runs), so
-    // mobile now ticks at the desktop 50ms.
-    const tickMs = 50;
-    const timer = window.setInterval(() => {
+    // the scheduler now aligns its fixed steps with display refresh.
+    const tickMs = 1000 / (window.matchMedia?.("(pointer: coarse)").matches ? 30 : 60);
+    const stopTick = startCaptainFrameLoop(tickMs, (now) => {
       if (finishedRef.current) return;
+      window.RosieCaptainPerf?.mark("Kuroi’s Last Charge", now, tickMs);
       const { state, events } = arenaStep(arenaRef.current, tickMs, readArenaInput());
       arenaRef.current = state;
       setArenaView(state);
@@ -3158,8 +3161,8 @@ function CaptainRosieGame({ soundOn, requestGameFullscreen, fullscreenExitSequen
           finishGame("The hull has had enough adventure. Captain Rosie is returning to port under protest.");
         }
       }
-    }, tickMs);
-    return () => window.clearInterval(timer);
+    });
+    return stopTick;
   }, [running, paused, isBoss, chapterIndex]);
 
   useEffect(() => {
