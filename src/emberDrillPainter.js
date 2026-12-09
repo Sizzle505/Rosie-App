@@ -178,8 +178,12 @@ function scenery(c,s,assets={}) {
     const prev=scenes[current-1];
     const fade=clamp((sceneTime-scene.at)/SCENE_CROSSFADE_SECONDS,0,1);
     const eased=fade*fade*(3-2*fade);
-    panorama(c,assets[prev.key]||assets.scenicBarkroot,1,1);
-    panorama(c,assets[scene.key]||assets.scenicBarkroot,local,eased);
+    // The previous panorama is completely obscured after the crossfade.
+    // Avoid resampling and compositing a second full-screen image for the
+    // remainder of every scene. Keep it if the incoming art is not decoded.
+    const incoming=assets[scene.key]||assets.scenicBarkroot;
+    if(eased<1||!artReady(incoming))panorama(c,assets[prev.key]||assets.scenicBarkroot,1,1);
+    panorama(c,incoming,local,eased);
   }else{
     panorama(c,assets[scene.key]||assets.scenicBarkroot,local,1);
   }
