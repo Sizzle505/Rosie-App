@@ -1,0 +1,95 @@
+import { chromium, webkit, devices } from 'playwright';
+import { mkdir, writeFile } from 'node:fs/promises';
+const mobile=process.env.QA_DEVICE==='iphone';
+const browser=await (mobile?webkit:chromium).launch({headless:true});
+const options=mobile?{...devices['iPhone 13'],deviceScaleFactor:3}:{viewport:{width:1440,height:900},deviceScaleFactor:1};
+const targets={production:process.env.QA_PRODUCTION||'https://rosieverse.app',candidate:process.env.QA_CANDIDATE||'http://127.0.0.1:4173'};
+const results=[];
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function clickIf(loc){if(await loc.isVisible().catch(()=>false))await loc.click({timeout:5000});}
+async function sample(frame,game,ms=8500){
+  return frame.evaluate(({game,ms})=>new Promise(resolve=>{
+    const times=[],updates=[];let last=null,frameId=0,stopped=false;
+    const selector=game==='yacht'?'.sea-pickup':game==='kuroi'?'.yacht-arena-actor':game==='cosmic'?'#board .entity':null;
+    let observer,oldTransform,ctx;
+    if(selector){
+      observer=new MutationObserver(records=>{
+        if(records.some(r=>r.target.matches?.(selector)||[...r.addedNodes].some(n=>n.matches?.(selector))))updates.push(performance.now());
+      });
+      observer.observe(document.body,{subtree:true,attributes:true,attributeFilter:['style'],childList:true});
+    }else{
+      const canvas=document.querySelector('.ember-suite canvas');
+      ctx=canvas?.getContext('2d');
+      if(ctx){oldTransform=ctx.setTransform;ctx.setTransform=function(...args){updates.push(performance.now());return oldTransform.apply(this,args)};}
+    }
+    const start=performance.now();
+    function loop(t){if(stopped)return;if(last!==null)times.push(t-last);last=t;frameId=requestAnimationFrame(loop);}
+    frameId=requestAnimationFrame(loop);
+    setTimeout(()=>{
+      stopped=true;cancelAnimationFrame(frameId);observer?.disconnect();if(ctx&&oldTransform)ctx.setTransform=oldTransform;
+      const total=times.reduce((a,b)=>a+b,0);
+      const sorted=[...times].sort((a,b)=>b-a),slow=sorted.slice(0,Math.max(1,Math.ceil(sorted.length*.01)));
+      const unique=updates.filter((t,i)=>i===0||t-updates[i-1]>2);
+      const round=n=>Number.isFinite(n)?Math.round(n*100)/100:null;
+      resolve({samples:times.length,fps:round(1000*times.length/total),
+        low1:round(1000*slow.length/slow.reduce((a,b)=>a+b,0)),p95Ms:round(sorted[Math.floor(sorted.length*.05)]),
+        framesOver25ms:times.filter(x=>x>25).length,framesOver50ms:times.filter(x=>x>50).length,
+        observedMotionHz:round(unique.length/(performance.now()-start)*1000),
+        durationMs:round(performance.now()-start),visible:!document.hidden});
+    },ms);
+  }),{game,ms});
+}
+async function run(label,base,game){
+  const context=await browser.newContext(options);
+  await context.addInitScript(()=>{try{localStorage.setItem('rosieTunnelOpeningSeen20261123V2','1')}catch{}});
+  const page=await context.newPage();const errors=[],assets=[];
+  page.on('pageerror',e=>errors.push(String(e)));
+  page.on('response',r=>{if(r.status()>=400&&/\/(yacht-dash|ember-drill|cosmic-odyssey|briefings)\//.test(r.url()))assets.push(r.status()+' '+r.url())});
+  try{
+    await page.goto(base+'/#captain',{waitUntil:'domcontentloaded',timeout:60000});
+    await page.locator('.captain-fs-yacht').waitFor({state:'visible',timeout:25000});
+    await page.locator('.loading-screen').waitFor({state:'hidden',timeout:20000}).catch(()=>{});
+    let frame=page.mainFrame(),active;
+    if(game==='yacht'||game==='kuroi'){
+      const box=page.locator('.captain-fs-yacht');
+      const picker=box.locator('.yacht-chapter-picker button');
+      await picker.nth(game==='kuroi'?4:1).click({timeout:15000});
+      await box.locator('.yacht-cast-off').click();
+      await sleep(500);
+      await clickIf(page.getByRole('button',{name:/BEGIN MISSION|DEFEND KYOTO/i}));
+      active=box.locator(game==='kuroi'?'.yacht-arena-rosie':'.yacht-course.is-underway');
+      await active.waitFor({state:'visible',timeout:15000});
+    }else if(game==='tunnel'){
+      await clickIf(page.locator('.ember-opening-skip'));
+      await page.locator('.ember-expedition-launch').click({timeout:15000});
+      await sleep(500);await clickIf(page.getByRole('button',{name:/BEGIN MISSION/i}));
+      active=page.getByRole('button',{name:'Pause run'});
+      await active.waitFor({state:'visible',timeout:15000});
+      if(!await active.isEnabled())throw Error('Tunnel run never began');
+    }else{
+      const iframe=page.locator('iframe[title*="Cosmic Odyssey"]');await iframe.scrollIntoViewIfNeeded();
+      frame=await (await iframe.elementHandle()).contentFrame();
+      await frame.locator('#start').click({timeout:20000});
+      await sleep(500);
+      await clickIf(frame.getByRole('button',{name:/BEGIN MISSION/i}));
+      await clickIf(page.getByRole('button',{name:/BEGIN MISSION/i}));
+      await frame.locator('#veil.hidden').waitFor({state:'attached',timeout:15000});
+      active=frame.locator('#board');
+    }
+    await sleep(1800);
+    const input=async()=>{
+      for(let i=0;i<8;i++){const key=game==='tunnel'?(i%2?'ArrowUp':'ArrowDown'):(i%2?'ArrowLeft':'ArrowRight');
+        await page.keyboard.down(key);await sleep(480);await page.keyboard.up(key);await sleep(530);}
+    };
+    const [stats]=await Promise.all([sample(frame,game),input()]);
+    const stillActive=await active.isVisible();
+    const result={label,game,device:mobile?'iPhone-sized WebKit':'Desktop Chromium',...stats,stillActive,errors,assetErrors:[...new Set(assets)]};
+    console.log('CAPTAIN_BENCHMARK '+JSON.stringify(result));
+    results.push(result);
+  }catch(e){const result={label,game,error:String(e),errors,assetErrors:[...new Set(assets)]};console.log('CAPTAIN_BENCHMARK '+JSON.stringify(result));results.push(result);}
+  finally{await context.close();}
+}
+try{
+  for(const game of ['yacht','kuroi','tunnel','cosmic'])for(const [label,base] of Object.entries(targets))await run(label,base,game);
+}finally{await browser.close();await mkdir('artifacts/captain-perf',{recursive:true});await writeFile('artifacts/captain-perf/results.json',JSON.stringify(results,null,2));}
+if(results.some(r=>r.error||!r.stillActive||!r.visible||!r.samples||r.errors.length||r.assetErrors.length))process.exitCode=1;
