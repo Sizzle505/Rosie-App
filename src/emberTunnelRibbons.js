@@ -1,4 +1,4 @@
-import { DRILL_WIDTH, tunnelCenter, tunnelRadius } from "./emberDrillEngine.js";
+import { DRILL_WIDTH, DRILL_HEIGHT, tunnelCenter, tunnelRadius } from "./emberDrillEngine.js";
 
 /**
  * Barkroot ORIGINAL #32 cut-face ribbons.
@@ -58,7 +58,7 @@ function arc(world, side) {
   return a[i] + (i < a.length - 1 ? (f - i) * (a[i + 1] - a[i]) : Math.max(0, world - LIMIT));
 }
 
-function paintRibbon(c, scroll, side, image) {
+function paintRibbon(c, scroll, side, image, viewWidth=DRILL_WIDTH) {
   // `image` may be an array of same-format strips (Barkroot's terrain
   // variants): the strip then rotates by world arc length, one full
   // tile per variant, so a long route keeps changing its geology.
@@ -68,8 +68,8 @@ function paintRibbon(c, scroll, side, image) {
   const depth = EDGE_DEPTH;
   let y0 = edgeY(scroll - SAMPLES * 2, side);
   let u0 = arc(scroll - SAMPLES * 2, side) * U_SCALE;
-  for (let x = -SAMPLES * 2; x < DRILL_WIDTH + SAMPLES * 2; x += SAMPLES) {
-    const xNext = Math.min(DRILL_WIDTH + SAMPLES * 2, x + SAMPLES);
+  for (let x = -SAMPLES * 2; x < viewWidth + SAMPLES * 2; x += SAMPLES) {
+    const xNext = Math.min(viewWidth + SAMPLES * 2, x + SAMPLES);
     const y1 = edgeY(scroll + xNext, side);
     const dx = xNext - x, dy = y1 - y0;
     const seg = Math.hypot(dx, dy);
@@ -99,6 +99,43 @@ function paintRibbon(c, scroll, side, image) {
     c.restore();
     y0 = y1;
     u0 = u1;
+  }
+  return true;
+}
+
+// Ribbon art is stationary in world coordinates. Rasterize each short world
+// tile once, then scroll that raster, instead of replaying ~150 transforms
+// and image slices on every frame. Only cache the static geology, never the
+// animated objects, effects, collision engine or vehicle.
+const RIBBON_TILE=600;
+const RIBBON_PAD=30;
+const ribbonCaches=new WeakMap();
+function paintCachedRibbons(c,scroll,top,floor){
+  const target=c.canvas;
+  if(!target?.classList?.contains("ember-canvas")||typeof document==="undefined")return false;
+  const sources=[...(Array.isArray(top)?top:[top]),...(Array.isArray(floor)?floor:[floor])];
+  let cache=ribbonCaches.get(target);
+  if(!cache||cache.sources.length!==sources.length||cache.sources.some((img,i)=>img!==sources[i])){
+    cache={sources,tiles:new Map()};ribbonCaches.set(target,cache);
+  }
+  const first=Math.floor(scroll/RIBBON_TILE),last=Math.floor((scroll+DRILL_WIDTH)/RIBBON_TILE);
+  for(let i=first;i<=last;i++){
+    if(cache.tiles.has(i))continue;
+    const off=document.createElement("canvas");
+    off.width=RIBBON_TILE+2*RIBBON_PAD;off.height=DRILL_HEIGHT;
+    const ctx=off.getContext("2d");
+    if(!ctx)return false;
+    const start=i*RIBBON_TILE-RIBBON_PAD;
+    paintRibbon(ctx,start,-1,top,off.width);
+    paintRibbon(ctx,start,1,floor,off.width);
+    cache.tiles.set(i,off);
+  }
+  for(const key of cache.tiles.keys()){
+    if(key<first-1||key>last+1)cache.tiles.delete(key);
+  }
+  for(let i=first;i<=last;i++){
+    const off=cache.tiles.get(i);
+    c.drawImage(off,RIBBON_PAD,0,RIBBON_TILE,DRILL_HEIGHT,i*RIBBON_TILE-scroll,0,RIBBON_TILE,DRILL_HEIGHT);
   }
   return true;
 }
@@ -136,8 +173,10 @@ export function paintTunnelRibbons(c, s, assets) {
   if (!lit(Array.isArray(top)?top[0]:top) || !lit(Array.isArray(floor)?floor[0]:floor)) return false;
   // Natural original rock texture smoothly fades into the cave painting.
   // No stretched or pasted-on ceiling/floor mural rectangles.
-  paintRibbon(c,s.scroll,-1,top);
-  paintRibbon(c, s.scroll, +1, floor);
+  if(!paintCachedRibbons(c,s.scroll,top,floor)){
+    paintRibbon(c,s.scroll,-1,top);
+    paintRibbon(c,s.scroll,+1,floor);
+  }
   // A subtle interior shadow, NOT a bright painted route outline.
   for (const side of [-1, 1]) {
     c.save();
