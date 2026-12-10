@@ -94,16 +94,51 @@ function drawLantern(c,x,y,scale=1) {
   c.strokeStyle="#7c4827";c.lineWidth=2;c.beginPath();c.moveTo(0,-15);c.lineTo(0,15);c.moveTo(-11,0);c.lineTo(11,0);c.stroke();
   c.restore();
 }
-// Pan inside each original painted panorama. Never repeat a full illustration
-// edge-to-edge: the previous renderer exposed ugly rectangular image seams.
+// Cache the original plate at the active canvas's pixel budget. Keep enough
+// source pixels for both axes (including the visible horizontal crop), and
+// keep the original pan/crossfade math. Small preview canvases use the old path.
+const panoramaCaches=new WeakMap();
+const MAX_PANORAMA_CACHE_PIXELS=3000000;
+function preparedPanorama(c,img,sw){
+  const target=c.canvas;
+  if(typeof document==="undefined"||!target?.classList?.contains("ember-canvas")||
+    !target.width||!target.height||!img.naturalHeight)return null;
+  const iw=img.naturalWidth,ih=img.naturalHeight;
+  const neededHeight=Math.max(target.height,target.width*ih/sw);
+  const height=Math.min(ih,Math.ceil(neededHeight/64)*64);
+  const width=Math.ceil(iw*height/ih);
+  if(height>=ih*.80||width*height>MAX_PANORAMA_CACHE_PIXELS)return null;
+  let cache=panoramaCaches.get(target);
+  if(!cache){cache=new Map();panoramaCaches.set(target,cache);}
+  const prior=cache.get(img);
+  if(prior?.height===height){
+    cache.delete(img);cache.set(img,prior);
+    return prior;
+  }
+  const raster=document.createElement("canvas");
+  raster.width=width;raster.height=height;
+  const ctx=raster.getContext("2d");
+  if(!ctx)return null;
+  ctx.imageSmoothingEnabled=true;
+  ctx.imageSmoothingQuality="high";
+  ctx.drawImage(img,0,0,width,height);
+  const item={raster,height,scaleX:width/iw};
+  cache.delete(img);cache.set(img,item);
+  // A crossfade needs two plates. Bound retained allocations when moving worlds.
+  while(cache.size>2)cache.delete(cache.keys().next().value);
+  return item;
+}
+// Pan within each painting; never tile an illustration edge to edge.
 function panorama(c,img,progress,opacity=1){
   if(!artReady(img))return false;
   const sw=Math.min(img.naturalWidth,img.naturalHeight*W/H);
   const free=Math.max(0,img.naturalWidth-sw);
   const t=clamp(progress,0,1);
   const sx=free*(.04+.92*(t*t*(3-2*t)));
+  const prepared=preparedPanorama(c,img,sw);
   c.save();c.globalAlpha=opacity;
-  c.drawImage(img,sx,0,sw,img.naturalHeight,0,0,W,H);
+  if(prepared)c.drawImage(prepared.raster,sx*prepared.scaleX,0,sw*prepared.scaleX,prepared.height,0,0,W,H);
+  else c.drawImage(img,sx,0,sw,img.naturalHeight,0,0,W,H);
   c.restore();
   return true;
 }
@@ -179,7 +214,7 @@ function scenicFeatures(c,s,assets){
     }
   }
 }
-function scenery(c,s,assets={}) {
+function scenery(c,s,assets={},lap=()=>{}) {
   c.fillStyle="#23151d";c.fillRect(0,0,W,H);
   // A selected world uses its own scene progression on its own clock;
   // Classic uses the continuous cave timeline. Either way the run is
@@ -208,7 +243,9 @@ function scenery(c,s,assets={}) {
   }else{
     panorama(c,assets[scene.key]||assets.scenicBarkroot,local,1);
   }
+  lap('sceneryPanorama');
   paintNewBackgroundParallax(c,s,assets,W,H);
+  lap('sceneryParallax');
   // Keep architecture and crystals legible inside the playable corridor.
   const tint=c.createLinearGradient(0,0,0,H);
   tint.addColorStop(0,"rgba(17,10,18,.13)");
@@ -546,8 +583,8 @@ export function paintDrill(c,s,portrait,particles=[],assets={},horizontalCorrect
   c.clearRect(0,0,W,H);
   // During a boss the arena is the scenic base; otherwise the route scenery.
   if(s.boss)paintBossArena(c,s,assets);
-  else scenery(c,s,assets);
-  lap("scenery");
+  else scenery(c,s,assets,lap);
+  lap("sceneryDetails");
   wallDepth(c,s);
   lap("wallDepth");
   // Establish the continuous wall first. The sculptural obstacle pass must be
