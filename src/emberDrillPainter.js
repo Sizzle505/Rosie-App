@@ -597,6 +597,7 @@ export function paintDrill(c,s,portrait,particles=[],assets={},horizontalCorrect
     c.fillStyle=g;c.beginPath();c.arc(gx,gy,125,0,TWO_PI);c.fill();
     c.restore();
   }
+  lap('exitOverlay');
   for(const p of particles){
     c.save();c.globalAlpha=Math.max(0,p.life/p.max);
     if(p.type?.startsWith("fx-")){
@@ -628,11 +629,13 @@ export function paintDrill(c,s,portrait,particles=[],assets={},horizontalCorrect
     } else circle(c,p.x,p.y,p.r,p.color);
     c.restore();
   }
+  lap('particleDraw');
   if(s.shock>0){
     c.fillStyle="rgba(246,67,38,"+(s.shock*.36)+")";c.fillRect(0,0,W,H);
   }
+  lap('shockOverlay');
   const shade=c.createLinearGradient(0,0,W,0);
   shade.addColorStop(0,"rgba(9,9,17,.21)");shade.addColorStop(.35,"rgba(9,9,17,0)");shade.addColorStop(1,"rgba(9,9,17,.16)");
   c.fillStyle=shade;c.fillRect(0,0,W,H);
-  lap("particlesAndFinish");
+  lap("finalShade");
 }
