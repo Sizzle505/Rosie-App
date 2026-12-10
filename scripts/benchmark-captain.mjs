@@ -91,6 +91,38 @@ async function isolateTunnelPaint(page){
   });
 }
 
+async function applyTunnelProbe(page,mode){
+  return page.evaluate(mode=>{
+    const canvas=document.querySelector('.ember-canvas');
+    const ctx=canvas?.getContext('2d');
+    if(!canvas||!ctx)throw Error('Tunnel canvas unavailable for diagnostic');
+    const starting=[canvas.width,canvas.height];
+    const before=canvas.getBoundingClientRect();
+    if(mode==='reduced-backing'){
+      canvas.width=Math.max(1,Math.round(canvas.width*.55));
+      canvas.height=Math.max(1,Math.round(canvas.height*.55));
+      const after=canvas.getBoundingClientRect();
+      if(Math.abs(before.width-after.width)>1||Math.abs(before.height-after.height)>1)
+        throw Error('Changing backing size unexpectedly changed CSS layout');
+    }else if(mode==='no-draw'){
+      // Diagnostic-only: leave game state and input alive, but suppress 2D
+      // submissions and clipping in this one fresh browser context.
+      for(const name of ['drawImage','fill','stroke','clip','fillRect','strokeRect','clearRect','fillText','strokeText','putImageData'])
+        if(typeof ctx[name]==='function')ctx[name]=()=>{};
+    }
+    return {starting,backing:[canvas.width,canvas.height],css:[before.width,before.height]};
+  },mode);
+}
+async function goToCaptain(page,base){
+  for(let attempt=0;;attempt++){
+    try{return await page.goto(base+'/#captain',{waitUntil:'domcontentloaded',timeout:60000});}
+    catch(error){
+      if(attempt>=1||!/TLS handshake|Connection reset|ERR_CONNECTION_RESET|ERR_NETWORK_CHANGED/i.test(String(error)))throw error;
+      await sleep(1200);
+    }
+  }
+}
+
 async function run(label,base,game,diagnostic=null){
   const context=await browser.newContext(options);
   await context.addInitScript(()=>{try{localStorage.setItem('rosieTunnelOpeningSeen20261123V2','1')}catch{}});
@@ -99,7 +131,7 @@ async function run(label,base,game,diagnostic=null){
   page.on('response',r=>{if(r.status()>=400&&/\/(yacht-dash|ember-drill|cosmic-odyssey|briefings)\//.test(r.url()))assets.push(r.status()+' '+r.url())});
   let cdp;
   try{
-    await page.goto(base+'/#captain',{waitUntil:'domcontentloaded',timeout:60000});
+    await goToCaptain(page,base);
     await page.locator('.captain-fs-yacht').waitFor({state:'visible',timeout:25000});
     await page.locator('.loading-screen').waitFor({state:'hidden',timeout:20000}).catch(()=>{});
     let frame=page.mainFrame(),active;
@@ -135,13 +167,18 @@ async function run(label,base,game,diagnostic=null){
         await page.keyboard.down(key);await sleep(480);await page.keyboard.up(key);await sleep(530);}
     };
     if(diagnostic){
+      const useTrace=!mobile&&(diagnostic==='full'||diagnostic==='isolated');
       const hiddenSiblings=diagnostic==='isolated'?await isolateTunnelPaint(page):0;
-      cdp=await context.newCDPSession(page);
-      await cdp.send('Tracing.start',{transferMode:'ReturnAsStream',
-        categories:'devtools.timeline,disabled-by-default-devtools.timeline.frame,cc,gpu,viz'});
+      const setup=await applyTunnelProbe(page,diagnostic);
+      if(useTrace){
+        cdp=await context.newCDPSession(page);
+        await cdp.send('Tracing.start',{transferMode:'ReturnAsStream',
+          categories:'devtools.timeline,disabled-by-default-devtools.timeline.frame,cc,gpu,viz'});
+      }
       const [stats]=await Promise.all([sample(frame,game,4600),input(4)]);
-      const trace=await writeTunnelTrace(cdp,'tunnel-'+label+'-'+diagnostic);
-      const report={label,diagnostic,hiddenSiblings,stats,trace,errors,assetErrors:[...new Set(assets)]};
+      const finalBacking=await page.locator('.ember-canvas').evaluate(c=>[c.width,c.height]);
+      const trace=useTrace?await writeTunnelTrace(cdp,'tunnel-'+label+'-'+diagnostic):null;
+      const report={label,device:mobile?'iPhone-sized WebKit':'Desktop Chromium',diagnostic,hiddenSiblings,setup,finalBacking,stats,trace,errors,assetErrors:[...new Set(assets)]};
       console.log('CAPTAIN_TUNNEL_TRACE '+JSON.stringify(report));
       return;
     }
@@ -172,6 +209,9 @@ try{
   if(!mobile&&process.env.QA_TUNNEL_TRACE!=='0'){
     for(const [label,base] of Object.entries(targets))await run(label,base,'tunnel','full');
     await run('candidate',targets.candidate,'tunnel','isolated');
+  }
+  if(process.env.QA_TUNNEL_TRACE!=='0'){
+    for(const probe of ['untraced','reduced-backing','no-draw'])await run('candidate',targets.candidate,'tunnel',probe);
   }
 }finally{await browser.close();await mkdir('artifacts/captain-perf',{recursive:true});await writeFile('artifacts/captain-perf/results.json',JSON.stringify(results,null,2));}
 if(results.some(r=>r.error||(!r.stillActive&&!(r.game==='cosmic'&&['lose','win','level-clear'].includes(r.diagnostics?.phase)))||!r.visible||!r.samples||r.activeMs<2000||r.errors.length||r.assetErrors.length))process.exitCode=1;
