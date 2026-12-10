@@ -9,12 +9,13 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function clickIf(loc){if(await loc.isVisible().catch(()=>false))await loc.click({timeout:5000});}
 async function sample(frame,game,ms=8500){
   return frame.evaluate(({game,ms})=>new Promise(resolve=>{
-    const times=[],updates=[];let last=null,frameId=0,stopped=false;
+    const times=[],updates=[];let last=null,frameId=0,stopped=false,activeMs=0,endedPhase=null;
+    const isActive=()=>game!=='cosmic'||document.querySelector('#veil')?.classList.contains('hidden')&& !['lose','win','level-clear','paused'].includes(document.querySelector('#veil')?.dataset.phase);
     const selector=game==='yacht'?'.sea-pickup':game==='kuroi'?'.yacht-arena-actor':game==='cosmic'?'#board .sprite':null;
     let observer,oldTransform,ctx;
     if(selector){
       observer=new MutationObserver(records=>{
-        if(records.some(r=>r.target.matches?.(selector)||[...r.addedNodes].some(n=>n.matches?.(selector))))updates.push(performance.now());
+        if(isActive()&&records.some(r=>r.target.matches?.(selector)||[...r.addedNodes].some(n=>n.matches?.(selector))))updates.push(performance.now());
       });
       observer.observe(document.body,{subtree:true,attributes:true,attributeFilter:['style'],childList:true});
     }else{
@@ -23,7 +24,7 @@ async function sample(frame,game,ms=8500){
       if(ctx){oldTransform=ctx.setTransform;ctx.setTransform=function(...args){updates.push(performance.now());return oldTransform.apply(this,args)};}
     }
     const start=performance.now();
-    function loop(t){if(stopped)return;if(last!==null)times.push(t-last);last=t;frameId=requestAnimationFrame(loop);}
+    function loop(t){if(stopped)return;if(isActive()){if(last!==null){times.push(t-last);activeMs+=t-last;}last=t;}else{last=null;endedPhase=document.querySelector('#veil')?.dataset.phase;}frameId=requestAnimationFrame(loop);}
     frameId=requestAnimationFrame(loop);
     setTimeout(()=>{
       stopped=true;cancelAnimationFrame(frameId);observer?.disconnect();if(ctx&&oldTransform)ctx.setTransform=oldTransform;
@@ -34,8 +35,8 @@ async function sample(frame,game,ms=8500){
       resolve({samples:times.length,fps:round(1000*times.length/total),
         low1:round(1000*slow.length/slow.reduce((a,b)=>a+b,0)),p95Ms:round(sorted[Math.floor(sorted.length*.05)]),
         framesOver25ms:times.filter(x=>x>25).length,framesOver50ms:times.filter(x=>x>50).length,
-        observedMotionHz:round(unique.length/(performance.now()-start)*1000),
-        durationMs:round(performance.now()-start),visible:!document.hidden});
+        observedMotionHz:round(unique.length/activeMs*1000),
+        activeMs:round(activeMs),endedPhase,durationMs:round(performance.now()-start),visible:!document.hidden});
     },ms);
   }),{game,ms});
 }
@@ -76,7 +77,7 @@ async function run(label,base,game){
       await frame.locator('#veil.hidden').waitFor({state:'attached',timeout:15000});
       active=frame.locator('#board');
     }
-    await sleep(1800);
+    await sleep(game==='cosmic'?100:1800);
     const input=async()=>{
       for(let i=0;i<8;i++){const key=game==='tunnel'?(i%2?'ArrowUp':'ArrowDown'):(i%2?'ArrowLeft':'ArrowRight');
         await page.keyboard.down(key);await sleep(480);await page.keyboard.up(key);await sleep(530);}
@@ -105,4 +106,4 @@ async function run(label,base,game){
 try{
   for(const game of ['yacht','kuroi','tunnel','cosmic'])for(const [label,base] of Object.entries(targets))await run(label,base,game);
 }finally{await browser.close();await mkdir('artifacts/captain-perf',{recursive:true});await writeFile('artifacts/captain-perf/results.json',JSON.stringify(results,null,2));}
-if(results.some(r=>r.error||!r.stillActive||!r.visible||!r.samples||r.errors.length||r.assetErrors.length))process.exitCode=1;
+if(results.some(r=>r.error||(!r.stillActive&&!(r.game==='cosmic'&&['lose','win','level-clear'].includes(r.diagnostics?.phase)))||!r.visible||!r.samples||r.activeMs<2000||r.errors.length||r.assetErrors.length))process.exitCode=1;
