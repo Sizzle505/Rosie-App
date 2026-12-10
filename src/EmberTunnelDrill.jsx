@@ -613,6 +613,24 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
     window.addEventListener("blur",onBlur);
     let raf=0,last=0,lastIdleDraw=0,alive=true;
     let cachedCanvas=null,cachedContext=null,aspectCorrection=1;
+    // Start at normal quality; adapt backing pixels only after sustained active-frame pressure.
+    // CSS dimensions and logical coordinates remain unchanged.
+    const qualityLevels=[1,.85,.70,.55,.45];
+    let qualityIndex=0,qualitySince=0,qualityFrames=0,qualityLast=0,fastWindows=0;
+    const adaptQuality=(ts)=>{
+      if(modeRef.current!=="running"){qualitySince=0;qualityLast=0;qualityFrames=0;fastWindows=0;return;}
+      if(!qualityLast||ts-qualityLast>1000){qualitySince=ts;qualityFrames=0;qualityLast=ts;return;}
+      qualityLast=ts;qualityFrames++;
+      const elapsed=ts-qualitySince;
+      if(elapsed<1800)return;
+      const fps=qualityFrames*1000/elapsed;
+      let next=qualityIndex;
+      if(fps<48){next=Math.min(qualityLevels.length-1,qualityIndex+1);fastWindows=0;}
+      else if(fps>=58){if(++fastWindows>=6){next=Math.max(0,qualityIndex-1);fastWindows=0;}}
+      else fastWindows=0;
+      qualitySince=ts;qualityFrames=0;
+      if(next!==qualityIndex){qualityIndex=next;scheduleResize();}
+    };
     const render=(ts)=>{
       if(!alive)return;
       // Defense in depth (tidy round): a throw anywhere in a frame must
@@ -636,6 +654,7 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
       // but may advance up to 200ms of real time per actual rendered frame.
       if(modeRef.current!=="running"&&ts-lastIdleDraw<65)return;
       lastIdleDraw=ts;
+      adaptQuality(ts);
       lap('loopVisibility');
       const s=frame.current;
       if(modeRef.current==="running"&&!document.hidden){
@@ -905,7 +924,7 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
       // A 2.6MP retina canvas at tablet dimensions can starve RAF on WebKit.
       // Cap backing pixels without resizing the visible playfield or hitboxes.
       const area=Math.max(1,rect.width*rect.height);
-      const dpr=Math.min(window.devicePixelRatio||1,2,Math.sqrt(1250000/area));
+      const dpr=Math.min(window.devicePixelRatio||1,2,Math.sqrt(1250000/area))*qualityLevels[qualityIndex];
       const width=Math.max(1,Math.round(rect.width*dpr));
       const height=Math.max(1,Math.round(rect.height*dpr));
       if(el.width!==width)el.width=width;
