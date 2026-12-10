@@ -9,7 +9,7 @@ import { paintBreakables } from "./emberBreakablePainter.js";
 import {paintCrystalShutters} from "./emberCrystalShuttersPainter.js";
 import {paintExpeditionHazards} from "./emberExpeditionHazardPainter.js";
 import {paintExpeditionBoss} from "./emberExpeditionBossPainter.js";
-import {drawExpansionFrame,EMBER_BATCH_D_ATLASES,EMBER_BATCH_D_GATES,batchDFrameAt} from "./emberExpansionCatalog.js";
+import {atlasFrameRect,drawExpansionFrame,EMBER_BATCH_D_ATLASES,EMBER_BATCH_D_GATES,batchDFrameAt} from "./emberExpansionCatalog.js";
 
 const TWO_PI = Math.PI * 2;
 
@@ -99,6 +99,45 @@ function drawLantern(c,x,y,scale=1) {
 // keep the original pan/crossfade math. Small preview canvases use the old path.
 const panoramaCaches=new WeakMap();
 const MAX_PANORAMA_CACHE_PIXELS=3000000;
+// Keep frequently reused particle cells ready at the active canvas pixel
+// density. The original atlas cell, opacity, and destination remain unchanged.
+const particleCellCaches=new WeakMap();
+const MAX_PARTICLE_CELL_PIXELS=2200000;
+function drawParticleCell(c,img,sx,sy,sw,sh,x,y,w,h){
+  const target=c.canvas;
+  const direct=()=>c.drawImage(img,sx,sy,sw,sh,x,y,w,h);
+  if(typeof document==="undefined"||!target?.classList?.contains("ember-canvas")||
+      !target.width||!target.height||!(w>0&&h>0&&sw>0&&sh>0)||sx<0||sy<0||
+      sx+sw>img.naturalWidth||sy+sh>img.naturalHeight){direct();return;}
+  const cw=Math.max(1,Math.ceil(Math.min(sw,target.width*w/W)));
+  const ch=Math.max(1,Math.ceil(Math.min(sh,target.height*h/H)));
+  const pixels=cw*ch;
+  if(pixels>MAX_PARTICLE_CELL_PIXELS/4){direct();return;}
+  let cache=particleCellCaches.get(target);
+  if(!cache){cache={ids:new WeakMap(),index:0,pixels:0,cells:new Map()};particleCellCaches.set(target,cache);}
+  let id=cache.ids.get(img);
+  if(id===undefined){id=++cache.index;cache.ids.set(img,id);}
+  const key=[id,sx,sy,sw,sh,cw,ch].join(":");
+  let cell=cache.cells.get(key);
+  if(cell){cache.cells.delete(key);cache.cells.set(key,cell);}
+  else{
+    const raster=document.createElement("canvas");
+    raster.width=cw;raster.height=ch;
+    const rc=raster.getContext("2d");
+    if(!rc){direct();return;}
+    rc.imageSmoothingEnabled=c.imageSmoothingEnabled;
+    rc.imageSmoothingQuality=c.imageSmoothingQuality;
+    rc.drawImage(img,sx,sy,sw,sh,0,0,cw,ch);
+    while(cache.pixels+pixels>MAX_PARTICLE_CELL_PIXELS&&cache.cells.size){
+      const oldest=cache.cells.keys().next().value;
+      cache.pixels-=cache.cells.get(oldest).pixels;
+      cache.cells.delete(oldest);
+    }
+    cell={raster,pixels};cache.pixels+=pixels;cache.cells.set(key,cell);
+  }
+  c.drawImage(cell.raster,x,y,w,h);
+}
+
 function preparedPanorama(c,img,sw){
   const target=c.canvas;
   if(typeof document==="undefined"||!target?.classList?.contains("ember-canvas")||
@@ -646,7 +685,11 @@ export function paintDrill(c,s,portrait,particles=[],assets={},horizontalCorrect
       if(meta&&artReady(fxImg)){
         const frame=batchDFrameAt(fxId,(1-p.life/p.max)*p.max*1000);
         const size=meta.displaySize;
-        drawExpansionFrame(c,fxImg,fxId,frame,p.x-size/2,p.y-size/2,size,size);
+        if(Number.isFinite(size)&&size>0){
+          const {sx,sy,sw,sh}=atlasFrameRect(fxId,frame);
+          if(sx+sw<=fxImg.naturalWidth&&sy+sh<=fxImg.naturalHeight)
+            drawParticleCell(c,fxImg,sx,sy,sw,sh,p.x-size/2,p.y-size/2,size,size);
+        }
       }else{
         circle(c,p.x,p.y,p.r,p.color);
       }
@@ -657,12 +700,12 @@ export function paintDrill(c,s,portrait,particles=[],assets={},horizontalCorrect
       const frame=Math.min(count-1,Math.floor(fraction*count));
       const fw=src.naturalWidth/5,fh=src.naturalHeight/2;
       const x=frame%5,y=Math.floor(frame/5);
-      c.drawImage(src,x*fw,y*fh,fw,fh,p.x-79,p.y-72,158,144);
+      drawParticleCell(c,src,x*fw,y*fh,fw,fh,p.x-79,p.y-72,158,144);
     } else if((p.type==="break-v2"||p.type==="crack-v2"||p.type==="rock-burst"||p.type==="hit-burst")&&artReady(assets.rockburst)){
       drawImageTrim(c,assets.rockburst,p.x-77,p.y-57,154,114,Math.min(1,p.life/p.max));
     } else if(p.type==="cache-burst"&&artReady(assets.cacheBurst)){
       const frame=Math.min(7,Math.floor((1-p.life/p.max)*8)), fw=assets.cacheBurst.naturalWidth/4,fh=assets.cacheBurst.naturalHeight/2;
-      c.drawImage(assets.cacheBurst,(frame%4)*fw,Math.floor(frame/4)*fh,fw,fh,p.x-80,p.y-80,160,160);
+      drawParticleCell(c,assets.cacheBurst,(frame%4)*fw,Math.floor(frame/4)*fh,fw,fh,p.x-80,p.y-80,160,160);
     } else circle(c,p.x,p.y,p.r,p.color);
     c.restore();
   }
