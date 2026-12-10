@@ -40,6 +40,34 @@ function clipNearFace(c,s,W,H,side,reach){
  for(let x=W+18;x>=-18;x-=9)c.lineTo(x,surface(s.scroll+x,side)-side*reach);
  c.closePath();c.clip();
 }
+// Cache the exact source plate at the destination's backing-pixel density.
+// Keep the original crop, alpha, face clipping and scrolling coordinates.
+const parallaxCaches=new WeakMap();
+function drawParallaxPlate(c,im,sx,sw,W,y,height,H){
+ const target=c.canvas;
+ if(typeof document==="undefined"||!target?.classList?.contains("ember-canvas")||!target.width||!target.height){
+  c.drawImage(im,sx,0,sw,im.naturalHeight,0,y,W,height);return;
+ }
+ const iw=im.naturalWidth,ih=im.naturalHeight;
+ const width=Math.min(iw,Math.ceil(target.width*iw/sw/64)*64);
+ const h=Math.min(ih,Math.ceil(target.height*height/H/64)*64);
+ if(width*h>3000000||(width>=iw&&h>=ih)){
+  c.drawImage(im,sx,0,sw,ih,0,y,W,height);return;
+ }
+ let cache=parallaxCaches.get(target);
+ if(!cache){cache=new Map();parallaxCaches.set(target,cache);}
+ let item=cache.get(im);
+ if(!item||item.width!==width||item.height!==h){
+  const raster=document.createElement("canvas");raster.width=width;raster.height=h;
+  const ctx=raster.getContext("2d");
+  if(!ctx){c.drawImage(im,sx,0,sw,ih,0,y,W,height);return;}
+  ctx.imageSmoothingQuality="high";ctx.drawImage(im,0,0,width,h);
+  item={raster,width,height:h};
+ }
+ cache.delete(im);cache.set(im,item);
+ while(cache.size>2)cache.delete(cache.keys().next().value);
+ c.drawImage(item.raster,sx*width/iw,0,sw*width/iw,h,0,y,W,height);
+}
 export function paintNewBackgroundParallax(c,s,assets,W,H){
  // 2026-11-25 feedback round: in world play each stage gets ONLY its
  // own world's overlay (Barkroot's hanging roots, Ruby's crystal
@@ -73,11 +101,11 @@ export function paintNewBackgroundParallax(c,s,assets,W,H){
    // align that disappearance with the ceiling rather than the screen center.
    const ceiling=surface(s.scroll+W*.5,-1);
    const height=335;
-   c.drawImage(im,sx,0,sw,im.naturalHeight,0,ceiling-116,W,height);
+   drawParallaxPlate(c,im,sx,sw,W,ceiling-116,height,H);
   }else if(layer.side===1){
    clipNearFace(c,s,W,H,1,64);
    const floor=surface(s.scroll+W*.5,1);
-   c.drawImage(im,sx,0,sw,im.naturalHeight,0,floor-250,W,345);
+   drawParallaxPlate(c,im,sx,sw,W,floor-250,345,H);
   }else{
    // Temple dust and stone tracery sit far behind the game; the organic rim
    // occludes the overlay so no rectilinear wall can cross playable space.
@@ -88,7 +116,7 @@ export function paintNewBackgroundParallax(c,s,assets,W,H){
    }
    for(let x=W+16;x>=-16;x-=9)c.lineTo(x,surface(s.scroll+x,1)-12);
    c.closePath();c.clip();
-   c.drawImage(im,sx,0,sw,im.naturalHeight,0,0,W,H);
+   drawParallaxPlate(c,im,sx,sw,W,0,H,H);
   }
   c.restore();
  }
