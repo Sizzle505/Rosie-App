@@ -620,6 +620,10 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
       // painter TypeError skipping the only rAF reschedule. The finally
       // below is the loop's single reschedule point; the error itself
       // still propagates so it stays visible in the console.
+      const profile=window.__captainTunnelProfile;
+      const started=profile?performance.now():0;
+      let stamp=started;
+      const lap=profile?(name)=>{const now=performance.now();const v=profile[name]||(profile[name]={calls:0,ms:0,max:0});const elapsed=now-stamp;v.calls++;v.ms+=elapsed;v.max=Math.max(v.max,elapsed);stamp=now;}:()=>{};
       try{
       const delta=last?Math.min((ts-last)/1000,.20):0;last=ts;
       if(!onscreen.current||document.hidden)return;
@@ -632,6 +636,7 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
       // but may advance up to 200ms of real time per actual rendered frame.
       if(modeRef.current!=="running"&&ts-lastIdleDraw<65)return;
       lastIdleDraw=ts;
+      lap('loopVisibility');
       const s=frame.current;
       if(modeRef.current==="running"&&!document.hidden){
         const events=[];
@@ -864,6 +869,7 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
           resetHold();
         }
       }
+      lap('simulationAndEvents');
       particles.current=particles.current.filter(p=>p.life>0);
       for(const p of particles.current) {
         p.x+=p.vx*delta;p.y+=p.vy*delta;
@@ -872,6 +878,7 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
         if(!p.type?.startsWith("fx-"))p.vy+=110*delta;
         p.life-=delta;
       }
+      lap('particleUpdate');
       const el=canvas.current;
       if(el){
         if(cachedCanvas!==el){cachedCanvas=el;cachedContext=el.getContext("2d");}
@@ -881,10 +888,12 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
           // The stage uses different aspect ratios on desktop and phones. Correct the
           // vehicle's horizontal scale without changing gameplay or stretching the art.
           paintDrill(context,s,portrait.current,particles.current,artRef.current,aspectCorrection);
+          lap('totalPaint');
           if(modeRef.current==="running")window.RosieCaptainPerf?.mark("Tunnel Drill",ts,1000/60);
         }
       }
       }finally{
+        if(profile){const elapsed=performance.now()-started;const v=profile.totalCallback||(profile.totalCallback={calls:0,ms:0,max:0});v.calls++;v.ms+=elapsed;v.max=Math.max(v.max,elapsed);}
         if(alive)raf=requestAnimationFrame(render);
       }
     };
