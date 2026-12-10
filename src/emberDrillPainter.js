@@ -19,6 +19,27 @@ function drawImageTrim(c,img,x,y,w,h,alpha=1){
   c.save();c.globalAlpha=alpha;c.drawImage(img,x,y,w,h);c.restore();return true;
 }
 
+// Cache the approved hull's visible crop at a bounded raster size. The
+// vehicle previously clipped and resampled its full source image under a
+// rotating transform each frame, even though the crop never changes.
+const hullCache=new WeakMap();
+function drawCroppedHull(c,img,alpha){
+  if(!artReady(img))return;
+  if(typeof document==="undefined"||!c.canvas?.classList?.contains("ember-canvas")){
+    c.save();c.beginPath();c.rect(-168,-125,236,252);c.clip();
+    drawImageTrim(c,img,-168,-125,336,252,alpha);c.restore();return;
+  }
+  let cropped=hullCache.get(img);
+  if(!cropped){
+    cropped=document.createElement("canvas");cropped.width=472;cropped.height=504;
+    const ctx=cropped.getContext("2d");
+    if(!ctx){drawImageTrim(c,img,-168,-125,336,252,alpha);return;}
+    ctx.drawImage(img,0,0,img.naturalWidth*236/336,img.naturalHeight,0,0,472,504);
+    hullCache.set(img,cropped);
+  }
+  c.save();c.globalAlpha=alpha;c.drawImage(cropped,-168,-125,236,252);c.restore();
+}
+
 function noise(n) { const x = Math.sin(n * 137.13 + 6.71) * 43758.5453; return x - Math.floor(x); }
 function circle(c,x,y,r,color) { c.fillStyle=color; c.beginPath(); c.arc(x,y,r,0,TWO_PI);c.fill(); }
 function rounded(c,x,y,w,h,r) { c.beginPath();c.roundRect(x,y,w,h,r); }
@@ -457,11 +478,8 @@ function vehicle(c,s,portrait,assets={},horizontalCorrection=1) {
     // collar remains, but any pre-painted cone to its right is masked out,
     // preventing two overlapping drill noses during the registered spin.
     // This mask affects only vehicle-local x>68, not Rosie or her machinery.
-    c.save();
-    c.beginPath();c.rect(-168,-125,236,252);c.clip();
-    if(artReady(neutral))drawImageTrim(c,neutral,-168,-125,336,252,artReady(directed)?1-turnMix:1);
-    if(artReady(directed)&&turnMix>.001)drawImageTrim(c,directed,-168,-125,336,252,turnMix);
-    c.restore();
+    if(artReady(neutral))drawCroppedHull(c,neutral,artReady(directed)?1-turnMix:1);
+    if(artReady(directed)&&turnMix>.001)drawCroppedHull(c,directed,turnMix);
     // 16 actual original paintings, same transform as hull at every pitch.
     paintOriginalAuger(c,s,assets);
     paintTurboTip(c,s,assets);
@@ -559,10 +577,13 @@ export function paintDrill(c,s,portrait,particles=[],assets={},horizontalCorrect
   paintTurboWorldStreaks(c,s,W,H);
   paintExpeditionBoss(c,s,W,H,assets);
   paintBossRewards(c,s,assets);
+  lap("bossEffects");
   paintExcavationUnderlay(c,s);
+  lap("excavationUnderlay");
   vehicle(c,s,portrait,assets,horizontalCorrection);
+  lap("vehicle");
   paintExcavationTip(c,s);
-  lap("vehicleAndBoss");
+  lap("excavationTip");
   // Round 10b: as she enters the exit gate, the opening's darkness
   // swallows the drill — a soft dark radial at the gate mouth, drawn
   // over the vehicle and growing with enterProgress, on top of the
