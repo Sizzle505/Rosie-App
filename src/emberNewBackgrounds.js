@@ -96,6 +96,7 @@ function paintFaceBand(c,s,im,sx,sw,W,y,height,H,side,reach){
  const target=c.canvas;
  if(typeof window==="undefined"||window.innerWidth>759||window.innerWidth>window.innerHeight||
     !target?.classList?.contains("ember-canvas"))return false;
+ if(window.__captainParallaxBandDisabled===true)return false;
  const t=c.getTransform();
  if(t.a<=0||t.d<=0||t.b||t.c||t.e||t.f)return false;
  const top=Math.max(0,Math.floor(y*t.d)-2);
@@ -123,6 +124,8 @@ function paintFaceBand(c,s,im,sx,sw,W,y,height,H,side,reach){
  drawParallaxPlate(ctx,im,sx,sw,W,y,height,H,target);
  ctx.restore();
  c.drawImage(canvas,0,0,canvas.width,bottom-top,0,top/t.d,canvas.width/t.a,(bottom-top)/t.d);
+ if(window.__captainParallaxBandTracking===true)
+  window.__captainParallaxBandReads=(window.__captainParallaxBandReads||0)+1;
  return true;
 }
 export function paintNewBackgroundParallax(c,s,assets,W,H){

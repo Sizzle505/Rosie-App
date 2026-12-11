@@ -104,12 +104,12 @@ async function applyTunnelProbe(page,mode){
     if(!canvas||!ctx)throw Error('Tunnel canvas unavailable for diagnostic');
     const starting=[canvas.width,canvas.height];
     const before=canvas.getBoundingClientRect();
-    if(mode.startsWith('fixed-raster-')||mode.startsWith('mural-')){
+    if(mode.startsWith('fixed-raster-')||mode.startsWith('mural-')||mode.startsWith('parallax-band-')){
       // Test the painter at normal-quality backing. Prevent the adaptive
       // scaler from changing the test's pixel workload mid-sample.
       const area=Math.max(1,before.width*before.height);
       const dpr=Math.min(devicePixelRatio||1,2,Math.sqrt(1250000/area));
-      const scale=mode.startsWith('mural-')?.55:1;
+      const scale=/^(mural-|parallax-band-)/.test(mode)?.55:1;
       const pinned=[Math.round(before.width*dpr*scale),Math.round(before.height*dpr*scale)];
       for(const [axis,index] of [['width',0],['height',1]]){
         const prop=Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype,axis);
@@ -305,6 +305,9 @@ async function checkHeldSteering(page){
 async function run(label,base,game,diagnostic=null,runner=browser,trial=null){
   const context=await runner.newContext(options);
   await context.addInitScript(()=>{try{localStorage.setItem('rosieTunnelOpeningSeen20261123V2','1')}catch{}});
+  if(diagnostic?.startsWith('parallax-band-'))await context.addInitScript(disabled=>{
+    window.__captainParallaxBandDisabled=disabled;window.__captainParallaxBandTracking=true;
+  },diagnostic==='parallax-band-direct');
   const page=await context.newPage();const errors=[],assets=[];
   page.on('pageerror',e=>errors.push(String(e)));
   page.on('response',r=>{if(r.status()>=400&&/\/(yacht-dash|ember-drill|cosmic-odyssey|briefings)\//.test(r.url()))assets.push(r.status()+' '+r.url())});
@@ -367,6 +370,12 @@ async function run(label,base,game,diagnostic=null,runner=browser,trial=null){
       }
       const [stats,touchEvents]=await Promise.all([sample(frame,game,4600,diagnostic!=='fixed-raster-hook-off'),diagnostic==='touch'?checkTunnelTouch(page):input(4)]);
       const heldPointerSteering=diagnostic==='touch'?await checkHeldSteering(page):null;
+      const parallaxBand=diagnostic.startsWith('parallax-band-')?await page.evaluate(()=>{
+        const reads=window.__captainParallaxBandReads??0;
+        return reads;
+      }):null;
+      if((diagnostic==='parallax-band-on'&&!parallaxBand)||(diagnostic==='parallax-band-direct'&&parallaxBand))
+        throw Error('Parallax experiment did not exercise its intended rendering path');
       let screenshot=null;
       if(diagnostic==='touch'||(!mobile&&['full','untraced','reduced-backing'].includes(diagnostic))){
         screenshot='artifacts/captain-perf/tunnel-'+(mobile?'webkit':'desktop')+'-'+label+'-'+diagnostic+'.png';
@@ -374,7 +383,7 @@ async function run(label,base,game,diagnostic=null,runner=browser,trial=null){
       }
       const finalBacking=await page.locator('.ember-canvas').evaluate(c=>[c.width,c.height]);
       const trace=useTrace?await writeTunnelTrace(cdp,'tunnel-'+label+'-'+diagnostic):null;
-      const report={label,device:mobile?'iPhone-sized WebKit':'Desktop Chromium',diagnostic,trial,hiddenSiblings,setup,finalBacking,stats,trace,screenshot,touchEvents:touchEvents??null,heldPointerSteering,mural,errors,assetErrors:[...new Set(assets)]};
+      const report={label,device:mobile?'iPhone-sized WebKit':'Desktop Chromium',diagnostic,trial,hiddenSiblings,setup,finalBacking,stats,trace,screenshot,touchEvents:touchEvents??null,heldPointerSteering,mural,parallaxBand,errors,assetErrors:[...new Set(assets)]};
       console.log('CAPTAIN_TUNNEL_TRACE '+JSON.stringify(report));
       if(mobile&&diagnostic==='touch'){
         await page.waitForFunction(()=>{
@@ -515,7 +524,7 @@ try{
         pairRunner=await webkit.launch({headless:true});
         // Four trials share one runner, but each opens a fresh browser
         // context. Reverse ordering in the second pair to reduce time bias.
-        for(const [index,probe] of ['mural-hidden','mural-visible-control','mural-visible-control','mural-hidden'].entries()){
+        for(const [index,probe] of ['parallax-band-on','parallax-band-direct','parallax-band-direct','parallax-band-on'].entries()){
           await run('candidate',targets.candidate,'tunnel',probe,pairRunner,index+1);
         }
       }catch(error){
@@ -530,6 +539,10 @@ try{
         console.log('CAPTAIN_TUNNEL_TRACE '+JSON.stringify({label:'candidate',diagnostic:'touch',error:String(error)}));
         process.exitCode=1;
       }finally{await touchRunner?.close().catch(()=>{});}
+      try{await import('./urgent-parallax-check.mjs');}catch(error){
+        console.log('CAPTAIN_PARALLAX_VISUAL '+JSON.stringify({error:String(error)}));
+        process.exitCode=1;
+      }
     }
   }
   if(!mobile){
