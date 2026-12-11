@@ -156,7 +156,9 @@ function paintSlopeShoulders(c,s,item,screenX,side,assets){
     c.globalAlpha=.98;
     const grade="contrast(1.04) saturate(1.03)";
     const shoulder=softenedFormation(slope,grade);
-    if(softenedCache.get(slope)?.get(grade)!==shoulder)c.filter=grade;
+    // A context without native filtering would accept this assignment as
+    // a plain property. Do not mistake that for an active effect.
+    if(typeof c.filter==="string"&&softenedCache.get(slope)?.get(grade)!==shoulder)c.filter=grade;
     c.shadowBlur=7;c.shadowColor="rgba(13,7,10,.66)";
     // Deep ends face inward and overlap the core; shallow ends dissolve into
     // the continuous wall ribbon, eliminating the former pasted-on block.
@@ -203,7 +205,7 @@ export function paintSculpturalTunnel(c,s,assets={}){
       // Top: preserved roots hang DOWN, floor: crystal relief rises UP.
       // This is an illustrated *formation*, NOT a wallpaper panel.
       const organicSprite=softenedFormation(sprite,grade);
-      if(softenedCache.get(sprite)?.get(grade)!==organicSprite)c.filter=grade;
+      if(typeof c.filter==="string"&&softenedCache.get(sprite)?.get(grade)!==organicSprite)c.filter=grade;
       if(side<0)drawTerrainArt(c,organicSprite,-drawWidth/2,-height+visualIntrusion,drawWidth,height);
       else drawTerrainArt(c,organicSprite,-drawWidth/2,-visualIntrusion,drawWidth,height);
       c.restore();
