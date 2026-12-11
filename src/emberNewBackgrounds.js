@@ -66,15 +66,29 @@ function drawParallaxPlate(c,im,sx,sw,W,y,height,H){
  if(!cache){cache=new Map();parallaxCaches.set(target,cache);}
  let item=cache.get(im);
  if(!item||item.width!==width||item.height!==h){
+  if(item){item.retired=true;item.bitmap?.close();}
   const raster=document.createElement("canvas");raster.width=width;raster.height=h;
   const ctx=raster.getContext("2d");
   if(!ctx){draw(im,sx,sw,ih);return;}
   ctx.imageSmoothingQuality="high";ctx.drawImage(im,0,0,width,h);
-  item={raster,width,height:h};
+  item={raster,width,height:h,bitmap:null,retired:false};
+  // Snapshot the prepared, never-mutated overlay once. An immutable source
+  // can be reused without synchronizing two Canvas2D backings each frame.
+  // Draw from the same pixels while it resolves, or if unsupported.
+  if(typeof createImageBitmap==="function"){
+   const entry=item;
+   createImageBitmap(raster).then(bitmap=>{
+    if(entry.retired){bitmap.close();return;}
+    entry.bitmap=bitmap;entry.raster=null;
+   }).catch(()=>{});
+  }
  }
  cache.delete(im);cache.set(im,item);
- while(cache.size>2)cache.delete(cache.keys().next().value);
- draw(item.raster,sx*width/iw,sw*width/iw,h);
+ while(cache.size>2){
+  const key=cache.keys().next().value,old=cache.get(key);
+  old.retired=true;old.bitmap?.close();cache.delete(key);
+ }
+ draw(item.bitmap||item.raster,sx*width/iw,sw*width/iw,h);
 }
 export function paintNewBackgroundParallax(c,s,assets,W,H){
  // 2026-11-25 feedback round: in world play each stage gets ONLY its
