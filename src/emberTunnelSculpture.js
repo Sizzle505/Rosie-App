@@ -80,7 +80,7 @@ function alphaCorridorClip(c,s,side){
 // raster. The destination's live corridor clip still applies.
 const terrainStamps=new WeakMap();
 const MAX_STAMP_PIXELS=3200000;
-function drawTerrainArt(c,img,x,y,w,h){
+function drawTerrainArt(c,img,x,y,w,h,frame){
   const target=c.canvas;
   const direct=()=>c.drawImage(img,x,y,w,h);
   if(typeof document==="undefined"||!target?.classList?.contains("ember-canvas")||
@@ -90,15 +90,6 @@ function drawTerrainArt(c,img,x,y,w,h){
   // Quantize scroll position only to half a backing pixel. Keep the
   // vertical anchor, original scale, geometry and rotation intact.
   const px=Math.round(e*2)/2,ex=Math.floor(px),ey=Math.floor(f),phaseX=px-ex,phaseY=f-ey;
-  let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
-  for(const [u,v] of [[x,y],[x+w,y],[x,y+h],[x+w,y+h]]){
-    const dx=a*u+xy*v+phaseX,dy=b*u+d*v+phaseY;
-    left=Math.min(left,dx);right=Math.max(right,dx);top=Math.min(top,dy);bottom=Math.max(bottom,dy);
-  }
-  const pad=Math.ceil(c.shadowBlur*2.5)+2;
-  left=Math.floor(left)-pad;top=Math.floor(top)-pad;
-  const width=Math.ceil(right)+pad-left,height=Math.ceil(bottom)+pad-top,pixels=width*height;
-  if(pixels<=0||pixels>MAX_STAMP_PIXELS/2){direct();return;}
   let cache=terrainStamps.get(target);
   if(!cache){cache={images:new WeakMap(),seq:0,pixels:0,stamps:new Map()};terrainStamps.set(target,cache);}
   let id=cache.images.get(img);
@@ -107,8 +98,21 @@ function drawTerrainArt(c,img,x,y,w,h){
   let tile=cache.stamps.get(key);
   if(tile)cache.stamps.delete(key);
   else{
+    // Smooth first-entry frames: never allocate/rasterize a cluster of new
+    // art on the same frame. Uncached sprites still draw as before.
+    if(frame.built){direct();return;}
+    let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+    for(const [u,v] of [[x,y],[x+w,y],[x,y+h],[x+w,y+h]]){
+      const dx=a*u+xy*v+phaseX,dy=b*u+d*v+phaseY;
+      left=Math.min(left,dx);right=Math.max(right,dx);top=Math.min(top,dy);bottom=Math.max(bottom,dy);
+    }
+    const pad=Math.ceil(c.shadowBlur*2.5)+2;
+    left=Math.floor(left)-pad;top=Math.floor(top)-pad;
+    const width=Math.ceil(right)+pad-left,height=Math.ceil(bottom)+pad-top,pixels=width*height;
+    if(pixels<=0||pixels>MAX_STAMP_PIXELS/2){direct();return;}
+    frame.built=true;
     const raster=document.createElement("canvas");
-    raster.width=width;raster.height=height;raster.src=img.src;
+    raster.width=width;raster.height=height;
     const ctx=raster.getContext("2d");
     if(!ctx){direct();return;}
     ctx.setTransform(a,b,xy,d,phaseX-left,phaseY-top);
@@ -134,7 +138,7 @@ function drawTerrainArt(c,img,x,y,w,h){
 // The purpose-built transition pair is composited under the original detailed
 // formation. Each side has its own painted direction - never mirror a sprite -
 // so a roof/floor hazard grows naturally out of the surrounding tunnel wall.
-function paintSlopeShoulders(c,s,item,screenX,side,assets){
+function paintSlopeShoulders(c,s,item,screenX,side,assets,frame){
   if(!item.obstacle)return;
   const crystalVariant=item.index%3===1;
   const keys=side<0
@@ -162,13 +166,14 @@ function paintSlopeShoulders(c,s,item,screenX,side,assets){
     c.shadowBlur=7;c.shadowColor="rgba(13,7,10,.66)";
     // Deep ends face inward and overlap the core; shallow ends dissolve into
     // the continuous wall ribbon, eliminating the former pasted-on block.
-    if(side<0)drawTerrainArt(c,shoulder,-width*.54,-height+Math.min(148,item.depth*.70),width,height);
-    else drawTerrainArt(c,shoulder,-width*.54,-Math.min(148,item.depth*.70),width,height);
+    if(side<0)drawTerrainArt(c,shoulder,-width*.54,-height+Math.min(148,item.depth*.70),width,height,frame);
+    else drawTerrainArt(c,shoulder,-width*.54,-Math.min(148,item.depth*.70),width,height,frame);
     c.restore();
   }
 }
 export function paintSculpturalTunnel(c,s,assets={}){
   let drawn=0;
+  const frame={built:false};
   for(const side of [-1,1]){
     c.save();
     alphaCorridorClip(c,s,side);
@@ -194,7 +199,7 @@ export function paintSculpturalTunnel(c,s,assets={}){
         ? Math.min(height*.84,intrusion*1.36)
         : intrusion;
       // Paint connection slopes first, then seat the detailed obstacle on top.
-      paintSlopeShoulders(c,s,item,screenX,side,assets);
+      paintSlopeShoulders(c,s,item,screenX,side,assets,frame);
       c.save();
       c.translate(screenX,worldSurface(item.at,side));
       c.rotate(thetaAt(item.at,side));
@@ -206,8 +211,8 @@ export function paintSculpturalTunnel(c,s,assets={}){
       // This is an illustrated *formation*, NOT a wallpaper panel.
       const organicSprite=softenedFormation(sprite,grade);
       if(typeof c.filter==="string"&&softenedCache.get(sprite)?.get(grade)!==organicSprite)c.filter=grade;
-      if(side<0)drawTerrainArt(c,organicSprite,-drawWidth/2,-height+visualIntrusion,drawWidth,height);
-      else drawTerrainArt(c,organicSprite,-drawWidth/2,-visualIntrusion,drawWidth,height);
+      if(side<0)drawTerrainArt(c,organicSprite,-drawWidth/2,-height+visualIntrusion,drawWidth,height,frame);
+      else drawTerrainArt(c,organicSprite,-drawWidth/2,-visualIntrusion,drawWidth,height,frame);
       c.restore();
       drawn++;
     }
