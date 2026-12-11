@@ -104,7 +104,7 @@ async function applyTunnelProbe(page,mode){
       const after=canvas.getBoundingClientRect();
       if(Math.abs(before.width-after.width)>1||Math.abs(before.height-after.height)>1)
         throw Error('Changing backing size unexpectedly changed CSS layout');
-    }else if(mode==='no-draw'){
+    }else if(mode==='no-draw'||mode==='active-isolated-no-draw'){
       // Diagnostic-only: leave game state and input alive, but suppress 2D
       // submissions and clipping in this one fresh browser context.
       for(const name of ['drawImage','fill','stroke','clip','fillRect','strokeRect','clearRect','fillText','strokeText','putImageData'])
@@ -248,7 +248,7 @@ async function checkTunnelTouch(page){
   return events;
 }
 
-async function run(label,base,game,diagnostic=null,runner=browser){
+async function run(label,base,game,diagnostic=null,runner=browser,trial=null){
   const context=await runner.newContext(options);
   await context.addInitScript(()=>{try{localStorage.setItem('rosieTunnelOpeningSeen20261123V2','1')}catch{}});
   const page=await context.newPage();const errors=[],assets=[];
@@ -293,7 +293,10 @@ async function run(label,base,game,diagnostic=null,runner=browser){
     };
     if(diagnostic){
       const useTrace=!mobile&&(diagnostic==='full'||diagnostic==='isolated');
-      const hiddenSiblings=diagnostic==='isolated'?await isolateTunnelPaint(page):0;
+      const hiddenSiblings=['isolated','active-isolated','active-isolated-no-draw'].includes(diagnostic)
+        ?await isolateTunnelPaint(page):0;
+      if(trial!==null)await sleep(350);
+      if(trial!==null&&!await active.isVisible())throw Error('Tunnel controls disappeared under diagnostic isolation');
       const setup=await applyTunnelProbe(page,diagnostic);
       if(useTrace){
         cdp=await context.newCDPSession(page);
@@ -308,7 +311,7 @@ async function run(label,base,game,diagnostic=null,runner=browser){
       }
       const finalBacking=await page.locator('.ember-canvas').evaluate(c=>[c.width,c.height]);
       const trace=useTrace?await writeTunnelTrace(cdp,'tunnel-'+label+'-'+diagnostic):null;
-      const report={label,device:mobile?'iPhone-sized WebKit':'Desktop Chromium',diagnostic,hiddenSiblings,setup,finalBacking,stats,trace,screenshot,touchEvents:touchEvents??null,errors,assetErrors:[...new Set(assets)]};
+      const report={label,device:mobile?'iPhone-sized WebKit':'Desktop Chromium',diagnostic,trial,hiddenSiblings,setup,finalBacking,stats,trace,screenshot,touchEvents:touchEvents??null,errors,assetErrors:[...new Set(assets)]};
       console.log('CAPTAIN_TUNNEL_TRACE '+JSON.stringify(report));
       return;
     }
@@ -330,7 +333,7 @@ async function run(label,base,game,diagnostic=null,runner=browser){
     const result={label,game,device:mobile?'iPhone-sized WebKit':'Desktop Chromium',...stats,diagnostics,stillActive,errors,assetErrors:[...new Set(assets)]};
     console.log('CAPTAIN_BENCHMARK '+JSON.stringify(result));
     results.push(result);
-  }catch(e){const result={label,game,error:String(e),errors,assetErrors:[...new Set(assets)]};if(diagnostic){console.log('CAPTAIN_TUNNEL_TRACE '+JSON.stringify({...result,diagnostic}));process.exitCode=1;}else{console.log('CAPTAIN_BENCHMARK '+JSON.stringify(result));results.push(result);}}
+  }catch(e){const result={label,game,error:String(e),errors,assetErrors:[...new Set(assets)]};if(diagnostic){console.log('CAPTAIN_TUNNEL_TRACE '+JSON.stringify({...result,diagnostic,trial}));process.exitCode=1;}else{console.log('CAPTAIN_BENCHMARK '+JSON.stringify(result));results.push(result);}}
   finally{await cdp?.detach().catch(()=>{});await context.close();}
 }
 try{
@@ -350,6 +353,18 @@ try{
       // Use a clean WebKit process for trusted touch so prior heavy pages
       // cannot contaminate startup or close the touch probe's browser.
       await browser.close().catch(()=>{});
+      let pairRunner;
+      try{
+        pairRunner=await webkit.launch({headless:true});
+        // Four trials share one runner, but each opens a fresh browser
+        // context. Reverse ordering in the second pair to reduce time bias.
+        for(const [index,probe] of ['active-control','active-isolated','active-isolated','active-control','active-isolated-no-draw'].entries()){
+          await run('candidate',targets.candidate,'tunnel',probe,pairRunner,index+1);
+        }
+      }catch(error){
+        console.log('CAPTAIN_TUNNEL_TRACE '+JSON.stringify({label:'candidate',diagnostic:'active-pairs',error:String(error)}));
+        process.exitCode=1;
+      }finally{await pairRunner?.close().catch(()=>{});}
       let touchRunner;
       try{
         touchRunner=await webkit.launch({headless:true});
