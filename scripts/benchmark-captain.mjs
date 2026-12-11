@@ -357,6 +357,65 @@ async function run(label,base,game,diagnostic=null,runner=browser,trial=null){
   }catch(e){const result={label,game,error:String(e),errors,assetErrors:[...new Set(assets)]};if(diagnostic){console.log('CAPTAIN_TUNNEL_TRACE '+JSON.stringify({...result,diagnostic,trial}));process.exitCode=1;}else{console.log('CAPTAIN_BENCHMARK '+JSON.stringify(result));results.push(result);}}
   finally{await cdp?.detach().catch(()=>{});await context.close();}
 }
+async function compareTerrainGrade(browser,base){
+  const {build}=await import('esbuild');
+  const src=await readFile('src/emberTunnelSculpture.js','utf8');
+  const anchor='if(!ready(im))return im;';
+  if(src.split(anchor).length!==2)throw Error('Terrain comparison anchor changed');
+  const bundle=async(legacy)=>(await build({
+    stdin:{contents:legacy?src.replace(anchor,anchor+'filter="none";'):src,resolveDir:process.cwd()+'/src',loader:'js'},
+    bundle:true,write:false,format:'iife',platform:'browser',globalName:legacy?'TerrainLiveGrade':'TerrainCachedGrade'
+  })).outputFiles[0].text;
+  const app=await readFile('src/EmberTunnelDrill.jsx','utf8');
+  const assets=Object.fromEntries([...app.matchAll(/(terrain(?:Roof|Floor)\w+):"([^"]+)"/g)].map(([,k,v])=>[k,v]));
+  if(Object.keys(assets).length!==10)throw Error('Expected original ten sculptural terrain assets');
+  const context=await browser.newContext(options);
+  try{
+    const page=await context.newPage();
+    await page.goto(base,{waitUntil:'domcontentloaded',timeout:30000});
+    await page.setContent('<!doctype html><body style="margin:0">');
+    for(const legacy of [true,false])await page.addScriptTag({content:await bundle(legacy)});
+    const scenes=await page.evaluate(async assets=>{
+      const sources={...TerrainCachedGrade.OG_SCULPTURAL_ASSETS,...assets};
+      const images=Object.fromEntries(await Promise.all(Object.entries(sources).map(async ([key,path])=>{
+        const img=new Image();
+        img.src='/ember-drill/'+path;
+        try{await img.decode();return [key,img];}catch(error){throw Error('Terrain asset failed: '+key+' '+path);}
+      })));
+      const results=[];
+      for(const scroll of [350,1400,3000,5400]){
+        const views=[];
+        let counts=[];
+        for(const [kind,renderer] of [['live',TerrainLiveGrade],['cached',TerrainCachedGrade]]){
+          const canvas=document.createElement('canvas');
+          canvas.width=1056;canvas.height=838;
+          canvas.id=kind+'-'+scroll;
+          document.body.append(canvas);
+          const ctx=canvas.getContext('2d',{willReadFrequently:true});
+          ctx.fillStyle='#2b1922';ctx.fillRect(0,0,canvas.width,canvas.height);
+          ctx.scale(canvas.width/690,canvas.height/820);
+          counts.push(renderer.paintSculpturalTunnel(ctx,{scroll},images));
+          views.push(ctx.getImageData(0,0,canvas.width,canvas.height).data);
+        }
+        const [a,b]=views;let abs=0,over12=0,max=0;
+        for(let i=0;i<a.length;i+=4){
+          const d=[Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2])];
+          abs+=d[0]+d[1]+d[2];
+          const peak=Math.max(...d);max=Math.max(max,peak);if(peak>12)over12++;
+        }
+        const pixels=a.length/4;
+        results.push({scroll,counts,meanAbs:abs/(pixels*3),over12Fraction:over12/pixels,max});
+      }
+      return {results,filterSupported:typeof document.createElement('canvas').getContext('2d').filter==='string'};
+    },assets);
+    console.log('CAPTAIN_TERRAIN_VISUAL '+JSON.stringify(scenes));
+    if(!scenes.results.some(x=>x.counts[0]>0)||scenes.results.some(x=>x.counts[0]!==x.counts[1]))throw Error('Terrain control and candidate did not draw matched geometry');
+    for(const {scroll} of scenes.results)for(const kind of ['live','cached']){
+      await page.locator('#'+kind+'-'+scroll).screenshot({path:'artifacts/captain-perf/terrain-'+kind+'-'+scroll+'.png',timeout:10000});
+    }
+  }finally{await context.close();}
+}
+
 try{
   await mkdir('artifacts/captain-perf',{recursive:true});
   for(const game of ['yacht','kuroi','tunnel','cosmic'])for(const [label,base] of Object.entries(targets))await run(label,base,game);
@@ -397,6 +456,13 @@ try{
         console.log('CAPTAIN_TUNNEL_TRACE '+JSON.stringify({label:'candidate',diagnostic:'touch',error:String(error)}));
         process.exitCode=1;
       }finally{await touchRunner?.close().catch(()=>{});}
+    }
+  }
+  if(!mobile){
+    try{await compareTerrainGrade(browser,targets.candidate);}
+    catch(error){
+      console.log('CAPTAIN_TERRAIN_VISUAL '+JSON.stringify({error:String(error)}));
+      process.exitCode=1;
     }
   }
 }finally{await browser.close();await mkdir('artifacts/captain-perf',{recursive:true});await writeFile('artifacts/captain-perf/results.json',JSON.stringify(results,null,2));}
