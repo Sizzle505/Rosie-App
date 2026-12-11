@@ -123,6 +123,65 @@ async function goToCaptain(page,base){
   }
 }
 
+async function referenceCadence(browser,base){
+  const context=await browser.newContext(options);
+  const page=await context.newPage();
+  const cadence=(kind)=>page.evaluate(kind=>new Promise(resolve=>{
+    const canvas=kind==='canvas'?document.querySelector('canvas'):null;
+    const ctx=canvas?.getContext('2d');
+    let first,last,count=0,raf=0,peak=0;
+    const started=performance.now();
+    const step=t=>{
+      if(first===undefined)first=t;
+      if(last!==undefined){count++;peak=Math.max(peak,t-last);}
+      last=t;
+      if(ctx){
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        ctx.fillStyle='#a982f0';
+        ctx.fillRect((count*7)%300,60,72,72);
+      }
+      raf=requestAnimationFrame(step);
+    };
+    raf=requestAnimationFrame(step);
+    setTimeout(()=>{
+      cancelAnimationFrame(raf);
+      const elapsed=last-first;
+      resolve({kind,frames:count,fps:elapsed>0?+(1000*count/elapsed).toFixed(2):null,peakMs:+peak.toFixed(2),wallMs:Math.round(performance.now()-started),visible:!document.hidden});
+    },3500);
+  }),kind);
+  try{
+    const blank=await cadence('blank');
+    await page.setContent('<canvas width="752" height="828" style="width:376px;height:414px"></canvas>');
+    const canvas=await cadence('canvas');
+    console.log('CAPTAIN_REFERENCE '+JSON.stringify({device:mobile?'iPhone-sized WebKit':'Desktop Chromium',blank,canvas}));
+    await goToCaptain(page,base);
+    await page.locator('.ember-suite').waitFor({state:'visible',timeout:25000});
+    await page.locator('.loading-screen').waitFor({state:'hidden',timeout:20000}).catch(()=>{});
+    const idle=await cadence('captain-idle');
+    console.log('CAPTAIN_REFERENCE '+JSON.stringify({device:mobile?'iPhone-sized WebKit':'Desktop Chromium',idle}));
+  }finally{await context.close();}
+}
+async function checkTunnelTouch(page){
+  const arrowMode=page.getByRole('button',{name:'Use arrow controls'});
+  if(await arrowMode.isVisible().catch(()=>false))await arrowMode.tap();
+  await page.evaluate(()=>{
+    window.__tunnelTouchSmoke=[];
+    for(const name of ['pointerdown','pointerup'])document.addEventListener(name,e=>{
+      const label=e.target.closest('button')?.getAttribute('aria-label');
+      if(label?.includes('Angle the drill'))window.__tunnelTouchSmoke.push({name,label,pointerType:e.pointerType,trusted:e.isTrusted});
+    },true);
+  });
+  for(const direction of ['upward','downward']){
+    await page.getByRole('button',{name:'Angle the drill '+direction}).tap({timeout:5000});
+    await sleep(350);
+  }
+  const events=await page.evaluate(()=>window.__tunnelTouchSmoke);
+  const verified=['upward','downward'].every(dir=>['pointerdown','pointerup'].every(name=>
+    events.some(e=>e.label.endsWith(dir)&&e.name===name&&e.pointerType==='touch'&&e.trusted)));
+  if(!verified)throw Error('Trusted tunnel touch pointer events were not observed: '+JSON.stringify(events));
+  return events;
+}
+
 async function run(label,base,game,diagnostic=null){
   const context=await browser.newContext(options);
   await context.addInitScript(()=>{try{localStorage.setItem('rosieTunnelOpeningSeen20261123V2','1')}catch{}});
@@ -175,10 +234,15 @@ async function run(label,base,game,diagnostic=null){
         await cdp.send('Tracing.start',{transferMode:'ReturnAsStream',
           categories:'devtools.timeline,disabled-by-default-devtools.timeline.frame,cc,gpu,viz'});
       }
-      const [stats]=await Promise.all([sample(frame,game,4600),input(4)]);
+      const [stats,touchEvents]=await Promise.all([sample(frame,game,4600),diagnostic==='touch'?checkTunnelTouch(page):input(4)]);
+      let screenshot=null;
+      if(diagnostic==='touch'||(!mobile&&['full','untraced','reduced-backing'].includes(diagnostic))){
+        screenshot='artifacts/captain-perf/tunnel-'+(mobile?'webkit':'desktop')+'-'+label+'-'+diagnostic+'.png';
+        await page.locator('.ember-canvas').screenshot({path:screenshot,timeout:5000});
+      }
       const finalBacking=await page.locator('.ember-canvas').evaluate(c=>[c.width,c.height]);
       const trace=useTrace?await writeTunnelTrace(cdp,'tunnel-'+label+'-'+diagnostic):null;
-      const report={label,device:mobile?'iPhone-sized WebKit':'Desktop Chromium',diagnostic,hiddenSiblings,setup,finalBacking,stats,trace,errors,assetErrors:[...new Set(assets)]};
+      const report={label,device:mobile?'iPhone-sized WebKit':'Desktop Chromium',diagnostic,hiddenSiblings,setup,finalBacking,stats,trace,screenshot,touchEvents:touchEvents??null,errors,assetErrors:[...new Set(assets)]};
       console.log('CAPTAIN_TUNNEL_TRACE '+JSON.stringify(report));
       return;
     }
@@ -212,6 +276,11 @@ try{
   }
   if(process.env.QA_TUNNEL_TRACE!=='0'){
     for(const probe of ['untraced','reduced-backing','no-draw'])await run('candidate',targets.candidate,'tunnel',probe);
+    if(mobile)await run('candidate',targets.candidate,'tunnel','touch');
+    try{await referenceCadence(browser,targets.candidate);}catch(error){
+      console.log('CAPTAIN_REFERENCE '+JSON.stringify({device:mobile?'iPhone-sized WebKit':'Desktop Chromium',error:String(error)}));
+      process.exitCode=1;
+    }
   }
 }finally{await browser.close();await mkdir('artifacts/captain-perf',{recursive:true});await writeFile('artifacts/captain-perf/results.json',JSON.stringify(results,null,2));}
 if(results.some(r=>r.error||(!r.stillActive&&!(r.game==='cosmic'&&['lose','win','level-clear'].includes(r.diagnostics?.phase)))||!r.visible||!r.samples||r.activeMs<2000||r.errors.length||r.assetErrors.length))process.exitCode=1;
