@@ -46,8 +46,7 @@ const parallaxCaches=new WeakMap();
 function drawParallaxPlate(c,im,sx,sw,W,y,height,H){
  // Trim only rows outside the canvas. Preserve the same source-to-screen
  // mapping and leave a two-pixel guard for interpolation at the boundary.
- const original=typeof window!=="undefined"&&window.__captainParallaxUncropped===true;
- const top=original?y:Math.max(y,-2),bottom=original?y+height:Math.min(y+height,H+2);
+ const top=Math.max(y,-2),bottom=Math.min(y+height,H+2);
  if(bottom<=top)return;
  const start=(top-y)/height,span=(bottom-top)/height;
  const draw=(image,x,w,rows)=>{

@@ -665,6 +665,11 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
           updateRun(s,delta/steps,pressed.current.up||gamepadPitch.current<0,pressed.current.down||gamepadPitch.current>0);
           events.push(...s.events);
         }
+        const steerProbe=window.__captainTunnelSteerProbe;
+        if(steerProbe){
+          steerProbe.pitch=s.pitch;steerProbe.y=s.y;
+          steerProbe.up=pressed.current.up;steerProbe.down=pressed.current.down;
+        }
         if(!hadBoss&&s.boss&&!s.ended){
           window.dispatchEvent(new CustomEvent("rosieverse:music:scene",{
             detail:{scene:"tunnel",state:"boss",world:s.stageIndex}

@@ -98,13 +98,12 @@ async function applyTunnelProbe(page,mode){
     if(!canvas||!ctx)throw Error('Tunnel canvas unavailable for diagnostic');
     const starting=[canvas.width,canvas.height];
     const before=canvas.getBoundingClientRect();
-    if(mode.startsWith('fixed-raster-')||mode.startsWith('active-parallax-')){
+    if(mode.startsWith('fixed-raster-')){
       // Test the painter at normal-quality backing. Prevent the adaptive
       // scaler from changing the test's pixel workload mid-sample.
       const area=Math.max(1,before.width*before.height);
       const dpr=Math.min(devicePixelRatio||1,2,Math.sqrt(1250000/area));
-      const scale=mode.startsWith('active-parallax-')?.55:1;
-      const pinned=[Math.round(before.width*dpr*scale),Math.round(before.height*dpr*scale)];
+      const pinned=[Math.round(before.width*dpr),Math.round(before.height*dpr)];
       for(const [axis,index] of [['width',0],['height',1]]){
         const prop=Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype,axis);
         prop.set.call(canvas,Math.max(1,pinned[index]));
@@ -270,10 +269,35 @@ async function checkTunnelTouch(page){
   return events;
 }
 
+async function checkHeldSteering(page){
+  // WebKit's public automation API can tap, but cannot hold a native touch.
+  // Use its trusted mouse pointer to exercise the very same arrow handlers.
+  await page.evaluate(()=>{window.__captainTunnelSteerProbe={};});
+  const holds=[];
+  for(const [direction,sign] of [['upward',-1],['downward',1]]){
+    const button=page.getByRole('button',{name:'Angle the drill '+direction});
+    const box=await button.boundingBox({timeout:5000});
+    if(!box)throw Error('Missing steering button: '+direction);
+    await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+    await page.mouse.down();
+    try{
+      const pitch=await page.waitForFunction(sign=>{
+        const s=window.__captainTunnelSteerProbe;
+        return s?.[sign<0?'up':'down']&&s.pitch*sign>.28?{pitch:s.pitch,y:s.y}:false;
+      },sign,{timeout:5000});
+      holds.push({direction,...await pitch.jsonValue()});
+    }finally{await page.mouse.up();}
+    await page.waitForFunction(()=>{
+      const s=window.__captainTunnelSteerProbe;
+      return s&&!s.up&&!s.down&&Math.abs(s.pitch)<.16;
+    },null,{timeout:5000});
+  }
+  return holds;
+}
+
 async function run(label,base,game,diagnostic=null,runner=browser,trial=null){
   const context=await runner.newContext(options);
   await context.addInitScript(()=>{try{localStorage.setItem('rosieTunnelOpeningSeen20261123V2','1')}catch{}});
-  if(diagnostic==='active-parallax-uncropped')await context.addInitScript(()=>{window.__captainParallaxUncropped=true;});
   const page=await context.newPage();const errors=[],assets=[];
   page.on('pageerror',e=>errors.push(String(e)));
   page.on('response',r=>{if(r.status()>=400&&/\/(yacht-dash|ember-drill|cosmic-odyssey|briefings)\//.test(r.url()))assets.push(r.status()+' '+r.url())});
@@ -327,6 +351,7 @@ async function run(label,base,game,diagnostic=null,runner=browser,trial=null){
           categories:'devtools.timeline,disabled-by-default-devtools.timeline.frame,cc,gpu,viz'});
       }
       const [stats,touchEvents]=await Promise.all([sample(frame,game,4600),diagnostic==='touch'?checkTunnelTouch(page):input(4)]);
+      const heldPointerSteering=diagnostic==='touch'?await checkHeldSteering(page):null;
       let screenshot=null;
       if(diagnostic==='touch'||(!mobile&&['full','untraced','reduced-backing'].includes(diagnostic))){
         screenshot='artifacts/captain-perf/tunnel-'+(mobile?'webkit':'desktop')+'-'+label+'-'+diagnostic+'.png';
@@ -334,7 +359,7 @@ async function run(label,base,game,diagnostic=null,runner=browser,trial=null){
       }
       const finalBacking=await page.locator('.ember-canvas').evaluate(c=>[c.width,c.height]);
       const trace=useTrace?await writeTunnelTrace(cdp,'tunnel-'+label+'-'+diagnostic):null;
-      const report={label,device:mobile?'iPhone-sized WebKit':'Desktop Chromium',diagnostic,trial,hiddenSiblings,setup,finalBacking,stats,trace,screenshot,touchEvents:touchEvents??null,errors,assetErrors:[...new Set(assets)]};
+      const report={label,device:mobile?'iPhone-sized WebKit':'Desktop Chromium',diagnostic,trial,hiddenSiblings,setup,finalBacking,stats,trace,screenshot,touchEvents:touchEvents??null,heldPointerSteering,errors,assetErrors:[...new Set(assets)]};
       console.log('CAPTAIN_TUNNEL_TRACE '+JSON.stringify(report));
       return;
     }
@@ -444,9 +469,6 @@ try{
         // Four trials share one runner, but each opens a fresh browser
         // context. Reverse ordering in the second pair to reduce time bias.
         for(const [index,probe] of ['active-control','active-isolated','active-isolated','active-control','active-isolated-no-draw'].entries()){
-          await run('candidate',targets.candidate,'tunnel',probe,pairRunner,index+1);
-        }
-        for(const [index,probe] of ['active-parallax-cropped','active-parallax-uncropped','active-parallax-uncropped','active-parallax-cropped'].entries()){
           await run('candidate',targets.candidate,'tunnel',probe,pairRunner,index+1);
         }
       }catch(error){
