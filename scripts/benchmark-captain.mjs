@@ -161,7 +161,7 @@ async function referenceCadence(browser,base){
     console.log('CAPTAIN_REFERENCE '+JSON.stringify({device:mobile?'iPhone-sized WebKit':'Desktop Chromium',idle}));
     // Separate fresh-page probes: distinguish inactive iframe execution from
     // CSS animation/painting and from the rest of the mounted application.
-    for(const probe of ['idle-no-cosmic','idle-no-css-motion','idle-paint-isolated']){
+    for(const probe of ['idle-no-cosmic','idle-no-css-motion','idle-no-outer-atmosphere','idle-no-yacht-atmosphere','idle-no-other-cabinets','idle-paint-isolated']){
       await page.goto('about:blank');
       await goToCaptain(page,base);
       await page.locator('.ember-suite').waitFor({state:'visible',timeout:25000});
@@ -171,6 +171,20 @@ async function referenceCadence(browser,base){
           const frames=[...document.querySelectorAll('iframe[title*="Cosmic Odyssey"]')];
           for(const frame of frames)frame.src='about:blank';
           return frames.length;
+        }
+        const paintGroups={
+          'idle-no-outer-atmosphere':'.captain-outer-scene',
+          'idle-no-yacht-atmosphere':'.captain-cinematic,.captain-level-effects',
+          'idle-no-other-cabinets':'.captain-fullscreen-frame:not(:has(.ember-suite))'
+        };
+        const selector=paintGroups[probe];
+        if(selector){
+          const nodes=[...document.querySelectorAll(selector)];
+          for(const node of nodes){
+            node.style.setProperty('content-visibility','hidden','important');
+            for(const video of node.querySelectorAll('video'))video.pause();
+          }
+          return nodes.map(node=>({tag:node.tagName,classes:node.getAttribute('class'),label:node.getAttribute('aria-label')}));
         }
         const style=document.createElement('style');
         style.textContent='*,*::before,*::after{animation-play-state:paused!important;transition:none!important}';
@@ -206,8 +220,8 @@ async function checkTunnelTouch(page){
   return events;
 }
 
-async function run(label,base,game,diagnostic=null){
-  const context=await browser.newContext(options);
+async function run(label,base,game,diagnostic=null,runner=browser){
+  const context=await runner.newContext(options);
   await context.addInitScript(()=>{try{localStorage.setItem('rosieTunnelOpeningSeen20261123V2','1')}catch{}});
   const page=await context.newPage();const errors=[],assets=[];
   page.on('pageerror',e=>errors.push(String(e)));
@@ -300,10 +314,22 @@ try{
   }
   if(process.env.QA_TUNNEL_TRACE!=='0'){
     for(const probe of ['untraced','reduced-backing','no-draw'])await run('candidate',targets.candidate,'tunnel',probe);
-    if(mobile)await run('candidate',targets.candidate,'tunnel','touch');
     try{await referenceCadence(browser,targets.candidate);}catch(error){
       console.log('CAPTAIN_REFERENCE '+JSON.stringify({device:mobile?'iPhone-sized WebKit':'Desktop Chromium',error:String(error)}));
       process.exitCode=1;
+    }
+    if(mobile){
+      // Use a clean WebKit process for trusted touch so prior heavy pages
+      // cannot contaminate startup or close the touch probe's browser.
+      await browser.close().catch(()=>{});
+      let touchRunner;
+      try{
+        touchRunner=await webkit.launch({headless:true});
+        await run('candidate',targets.candidate,'tunnel','touch',touchRunner);
+      }catch(error){
+        console.log('CAPTAIN_TUNNEL_TRACE '+JSON.stringify({label:'candidate',diagnostic:'touch',error:String(error)}));
+        process.exitCode=1;
+      }finally{await touchRunner?.close().catch(()=>{});}
     }
   }
 }finally{await browser.close();await mkdir('artifacts/captain-perf',{recursive:true});await writeFile('artifacts/captain-perf/results.json',JSON.stringify(results,null,2));}
