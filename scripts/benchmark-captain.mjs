@@ -104,12 +104,13 @@ async function applyTunnelProbe(page,mode){
     if(!canvas||!ctx)throw Error('Tunnel canvas unavailable for diagnostic');
     const starting=[canvas.width,canvas.height];
     const before=canvas.getBoundingClientRect();
-    if(mode.startsWith('fixed-raster-')){
+    if(mode.startsWith('fixed-raster-')||mode.startsWith('mural-')){
       // Test the painter at normal-quality backing. Prevent the adaptive
       // scaler from changing the test's pixel workload mid-sample.
       const area=Math.max(1,before.width*before.height);
       const dpr=Math.min(devicePixelRatio||1,2,Math.sqrt(1250000/area));
-      const pinned=[Math.round(before.width*dpr),Math.round(before.height*dpr)];
+      const scale=mode.startsWith('mural-')?.55:1;
+      const pinned=[Math.round(before.width*dpr*scale),Math.round(before.height*dpr*scale)];
       for(const [axis,index] of [['width',0],['height',1]]){
         const prop=Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype,axis);
         prop.set.call(canvas,Math.max(1,pinned[index]));
@@ -350,6 +351,14 @@ async function run(label,base,game,diagnostic=null,runner=browser,trial=null){
         ?await isolateTunnelPaint(page):0;
       if(trial!==null)await sleep(350);
       if(trial!==null&&!await active.isVisible())throw Error('Tunnel controls disappeared under diagnostic isolation');
+      const mural=diagnostic.startsWith('mural-')?await page.evaluate(forceVisible=>{
+        const bg=document.querySelector('.captain-arcade-page-background');
+        const cabinet=document.querySelector('.captain-fs-tunnel.is-expanded');
+        if(!bg||!cabinet||getComputedStyle(bg).visibility!=='hidden')
+          throw Error('Portrait fullscreen background suppression did not apply');
+        if(forceVisible)bg.style.setProperty('visibility','visible','important');
+        return getComputedStyle(bg).visibility;
+      },diagnostic==='mural-visible-control'):null;
       const setup=await applyTunnelProbe(page,diagnostic);
       if(useTrace){
         cdp=await context.newCDPSession(page);
@@ -365,8 +374,27 @@ async function run(label,base,game,diagnostic=null,runner=browser,trial=null){
       }
       const finalBacking=await page.locator('.ember-canvas').evaluate(c=>[c.width,c.height]);
       const trace=useTrace?await writeTunnelTrace(cdp,'tunnel-'+label+'-'+diagnostic):null;
-      const report={label,device:mobile?'iPhone-sized WebKit':'Desktop Chromium',diagnostic,trial,hiddenSiblings,setup,finalBacking,stats,trace,screenshot,touchEvents:touchEvents??null,heldPointerSteering,errors,assetErrors:[...new Set(assets)]};
+      const report={label,device:mobile?'iPhone-sized WebKit':'Desktop Chromium',diagnostic,trial,hiddenSiblings,setup,finalBacking,stats,trace,screenshot,touchEvents:touchEvents??null,heldPointerSteering,mural,errors,assetErrors:[...new Set(assets)]};
       console.log('CAPTAIN_TUNNEL_TRACE '+JSON.stringify(report));
+      if(mobile&&diagnostic==='touch'){
+        await page.waitForFunction(()=>{
+          const bg=document.querySelector('.captain-arcade-page-background');
+          return bg&&getComputedStyle(bg).visibility==='hidden'&&document.querySelector('.captain-fs-tunnel.is-expanded');
+        },null,{timeout:5000});
+        await page.locator('.captain-exit-fullscreen-toggle').click({timeout:7000});
+        await page.waitForFunction(()=>{
+          const bg=document.querySelector('.captain-arcade-page-background');
+          return bg&&getComputedStyle(bg).visibility==='visible'&&!document.querySelector('.captain-fs-tunnel.is-expanded');
+        },null,{timeout:7000});
+        const iframe=page.locator('iframe[title*="Cosmic Odyssey"]');
+        await iframe.scrollIntoViewIfNeeded();
+        const cosmic=await (await iframe.elementHandle()).contentFrame();
+        await cosmic.locator('#start').click({timeout:20000});
+        await clickIf(cosmic.getByRole('button',{name:/BEGIN MISSION/i}));
+        await clickIf(page.getByRole('button',{name:/BEGIN MISSION/i}));
+        await cosmic.locator('#veil.hidden').waitFor({state:'attached',timeout:15000});
+        console.log('CAPTAIN_FULLSCREEN_SMOKE '+JSON.stringify({exitedTunnel:true,muralRestored:true,cosmicLaunched:true}));
+      }
       return;
     }
     if(game==='tunnel')await frame.evaluate(()=>{
@@ -487,7 +515,7 @@ try{
         pairRunner=await webkit.launch({headless:true});
         // Four trials share one runner, but each opens a fresh browser
         // context. Reverse ordering in the second pair to reduce time bias.
-        for(const [index,probe] of ['active-control','active-isolated','active-isolated','active-control','active-isolated-no-draw'].entries()){
+        for(const [index,probe] of ['mural-hidden','mural-visible-control','mural-visible-control','mural-hidden'].entries()){
           await run('candidate',targets.candidate,'tunnel',probe,pairRunner,index+1);
         }
       }catch(error){
