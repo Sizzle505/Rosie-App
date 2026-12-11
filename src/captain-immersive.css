@@ -511,3 +511,16 @@
   .captain-game-page .captain-painted-spray::before,
   .captain-game-page .captain-painted-spray::after { display: none !important; }
 }
+
+/* Fullscreen cabinets cover the outer atmosphere completely. Keep the scene
+ * mounted so its selected artwork and transition state survive exiting play.
+ * Never hide the active cabinet's own cinematic layers. */
+.page-captain:has(.captain-fullscreen-frame.is-expanded) > .captain-outer-scene {
+  display: none !important;
+}
+.page-captain:has(.captain-fullscreen-frame.is-expanded) .captain-fullscreen-frame:not(.is-expanded) .captain-cinematic {
+  visibility: hidden !important;
+}
+.page-captain:has(.captain-fullscreen-frame.is-expanded) .captain-fullscreen-frame:not(.is-expanded) .captain-cinematic * {
+  animation-play-state: paused !important;
+}
