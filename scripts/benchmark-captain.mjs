@@ -98,12 +98,13 @@ async function applyTunnelProbe(page,mode){
     if(!canvas||!ctx)throw Error('Tunnel canvas unavailable for diagnostic');
     const starting=[canvas.width,canvas.height];
     const before=canvas.getBoundingClientRect();
-    if(mode.startsWith('fixed-raster-')){
+    if(mode.startsWith('fixed-raster-')||mode.startsWith('active-parallax-')){
       // Test the painter at normal-quality backing. Prevent the adaptive
       // scaler from changing the test's pixel workload mid-sample.
       const area=Math.max(1,before.width*before.height);
       const dpr=Math.min(devicePixelRatio||1,2,Math.sqrt(1250000/area));
-      const pinned=[Math.round(before.width*dpr),Math.round(before.height*dpr)];
+      const scale=mode.startsWith('active-parallax-')?.55:1;
+      const pinned=[Math.round(before.width*dpr*scale),Math.round(before.height*dpr*scale)];
       for(const [axis,index] of [['width',0],['height',1]]){
         const prop=Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype,axis);
         prop.set.call(canvas,Math.max(1,pinned[index]));
@@ -272,6 +273,7 @@ async function checkTunnelTouch(page){
 async function run(label,base,game,diagnostic=null,runner=browser,trial=null){
   const context=await runner.newContext(options);
   await context.addInitScript(()=>{try{localStorage.setItem('rosieTunnelOpeningSeen20261123V2','1')}catch{}});
+  if(diagnostic==='active-parallax-uncropped')await context.addInitScript(()=>{window.__captainParallaxUncropped=true;});
   const page=await context.newPage();const errors=[],assets=[];
   page.on('pageerror',e=>errors.push(String(e)));
   page.on('response',r=>{if(r.status()>=400&&/\/(yacht-dash|ember-drill|cosmic-odyssey|briefings)\//.test(r.url()))assets.push(r.status()+' '+r.url())});
@@ -442,6 +444,9 @@ try{
         // Four trials share one runner, but each opens a fresh browser
         // context. Reverse ordering in the second pair to reduce time bias.
         for(const [index,probe] of ['active-control','active-isolated','active-isolated','active-control','active-isolated-no-draw'].entries()){
+          await run('candidate',targets.candidate,'tunnel',probe,pairRunner,index+1);
+        }
+        for(const [index,probe] of ['active-parallax-cropped','active-parallax-uncropped','active-parallax-uncropped','active-parallax-cropped'].entries()){
           await run('candidate',targets.candidate,'tunnel',probe,pairRunner,index+1);
         }
       }catch(error){
