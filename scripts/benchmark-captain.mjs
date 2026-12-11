@@ -104,6 +104,13 @@ async function applyTunnelProbe(page,mode){
     if(!canvas||!ctx)throw Error('Tunnel canvas unavailable for diagnostic');
     const starting=[canvas.width,canvas.height];
     const before=canvas.getBoundingClientRect();
+    if(mode.endsWith('-direct-stamps')){
+      // Disable only the terrain stamp selection. Keep the actual canvas
+      // class, layout, and all other rendering and simulation unchanged.
+      const classes=canvas.classList;
+      const contains=classes.contains.bind(classes);
+      classes.contains=(name)=>name==='ember-canvas'?false:contains(name);
+    }
     if(mode.startsWith('fixed-raster-')||mode.startsWith('mural-')){
       // Test the painter at normal-quality backing. Prevent the adaptive
       // scaler from changing the test's pixel workload mid-sample.
@@ -449,7 +456,7 @@ async function compareTerrainGrade(browser,base){
     await page.goto(base,{waitUntil:'domcontentloaded',timeout:30000});
     await page.setContent('<!doctype html><body style="margin:0">');
     for(const legacy of [true,false])await page.addScriptTag({content:await bundle(legacy)});
-    const scenes=await page.evaluate(async assets=>{
+    const scenes=await page.evaluate(async ({assets,sizes})=>{
       const sources={...TerrainCachedGrade.OG_SCULPTURAL_ASSETS,...assets};
       const images=Object.fromEntries(await Promise.all(Object.entries(sources).map(async ([key,path])=>{
         const img=new Image();
@@ -457,36 +464,52 @@ async function compareTerrainGrade(browser,base){
         try{await img.decode();return [key,img];}catch(error){throw Error('Terrain asset failed: '+key+' '+path);}
       })));
       const results=[];
-      for(const scroll of [350,1400,3000,5400]){
-        const views=[];
-        let counts=[];
-        for(const [kind,renderer] of [['live',TerrainLiveGrade],['cached',TerrainCachedGrade]]){
-          const canvas=document.createElement('canvas');
-          canvas.width=1056;canvas.height=838;
-          canvas.id=kind+'-'+scroll;
-          document.body.append(canvas);
-          const ctx=canvas.getContext('2d',{willReadFrequently:true});
-          ctx.fillStyle='#2b1922';ctx.fillRect(0,0,canvas.width,canvas.height);
-          ctx.scale(canvas.width/690,canvas.height/820);
-          counts.push(renderer.paintSculpturalTunnel(ctx,{scroll},images));
-          views.push(ctx.getImageData(0,0,canvas.width,canvas.height).data);
-        }
-        const [a,b]=views;let abs=0,over12=0,max=0;
+      function diff(a,b){
+        let abs=0,over12=0,max=0;
         for(let i=0;i<a.length;i+=4){
-          const d=[Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2])];
-          abs+=d[0]+d[1]+d[2];
-          const peak=Math.max(...d);max=Math.max(max,peak);if(peak>12)over12++;
+          const r=Math.abs(a[i]-b[i]),g=Math.abs(a[i+1]-b[i+1]),bl=Math.abs(a[i+2]-b[i+2]);
+          abs+=r+g+bl;
+          const peak=Math.max(r,g,bl);max=Math.max(max,peak);if(peak>12)over12++;
         }
         const pixels=a.length/4;
-        results.push({scroll,counts,meanAbs:abs/(pixels*3),over12Fraction:over12/pixels,max});
+        return {meanAbs:abs/(pixels*3),over12Fraction:over12/pixels,max};
+      }
+      for(const [width,height] of sizes)for(const scroll of [350,1400,3000,5400,5400.63]){
+        const views=[],counts=[];
+        let stampedDraws=0;
+        for(const [kind,renderer] of [['live',TerrainLiveGrade],['cached',TerrainCachedGrade],['stamped',TerrainCachedGrade]]){
+          const canvas=document.createElement('canvas');
+          canvas.width=width;canvas.height=height;
+          canvas.id=kind+'-'+width+'-'+Math.round(scroll*100);
+          if(kind==='stamped')canvas.className='ember-canvas';
+          const ctx=canvas.getContext('2d');
+          if(kind==='stamped'){
+            const draw=ctx.drawImage.bind(ctx);
+            ctx.drawImage=(source,...args)=>{
+              if(source instanceof HTMLCanvasElement&&args.length===2)stampedDraws++;
+              return draw(source,...args);
+            };
+          }
+          ctx.fillStyle='#2b1922';ctx.fillRect(0,0,width,height);
+          ctx.scale(width/690,height/820);
+          counts.push(renderer.paintSculpturalTunnel(ctx,{scroll},images));
+          views.push(ctx.getImageData(0,0,width,height).data);
+          if(scroll===5400&&width===sizes[0][0])document.body.append(canvas);
+        }
+        results.push({scroll,width,height,counts,stampedDraws,grade:diff(views[0],views[1]),stamp:diff(views[1],views[2])});
       }
       return {results,filterSupported:typeof document.createElement('canvas').getContext('2d').filter==='string'};
-    },assets);
+    },{assets,sizes:mobile?[[752,828],[414,455]]:[[1056,838],[739,587]]});
     console.log('CAPTAIN_TERRAIN_VISUAL '+JSON.stringify(scenes));
-    if(!scenes.results.some(x=>x.counts[0]>0)||scenes.results.some(x=>x.counts[0]!==x.counts[1]))throw Error('Terrain control and candidate did not draw matched geometry');
-    for(const {scroll} of scenes.results)for(const kind of ['live','cached']){
-      await page.locator('#'+kind+'-'+scroll).screenshot({path:'artifacts/captain-perf/terrain-'+kind+'-'+scroll+'.png',timeout:10000});
+    if(scenes.results.some(x=>x.counts.some(n=>n!==x.counts[0])))throw Error('Terrain control and candidate did not draw matched geometry');
+    for(const width of new Set(scenes.results.map(x=>x.width))){
+      if(!scenes.results.some(x=>x.width===width&&x.stampedDraws>0))throw Error('Terrain stamp path was not exercised at '+width);
     }
+    for(const kind of ['live','cached','stamped']){
+      const width=scenes.results[0].width;
+      await page.locator('#'+kind+'-'+width+'-540000').screenshot({path:'artifacts/captain-perf/terrain-'+kind+'-5400.png',timeout:10000});
+    }
+    if(scenes.results.some(x=>(x.stamp.meanAbs>1||x.stamp.over12Fraction>.02)))throw Error('Terrain stamp caused a visible-pixel regression');
   }finally{await context.close();}
 }
 
@@ -496,7 +519,7 @@ try{
   if(!mobile&&process.env.QA_TUNNEL_TRACE!=='0'){
     for(const [label,base] of Object.entries(targets))await run(label,base,'tunnel','full');
     await run('candidate',targets.candidate,'tunnel','isolated');
-    for(const [i,probe] of ['control','no-images','no-shapes','no-clips','no-draw','hook-off','control'].entries()){
+    for(const [i,probe] of ['control','direct-stamps','no-images','no-shapes','no-clips','no-draw','hook-off','direct-stamps','control'].entries()){
       await run('candidate',targets.candidate,'tunnel','fixed-raster-'+probe,browser,i+1);
     }
   }
@@ -507,6 +530,11 @@ try{
       process.exitCode=1;
     }
     if(mobile){
+      try{await compareTerrainGrade(browser,targets.candidate);}
+      catch(error){
+        console.log('CAPTAIN_TERRAIN_VISUAL '+JSON.stringify({error:String(error)}));
+        process.exitCode=1;
+      }
       // Use a clean WebKit process for trusted touch so prior heavy pages
       // cannot contaminate startup or close the touch probe's browser.
       await browser.close().catch(()=>{});
@@ -515,7 +543,7 @@ try{
         pairRunner=await webkit.launch({headless:true});
         // Four trials share one runner, but each opens a fresh browser
         // context. Reverse ordering in the second pair to reduce time bias.
-        for(const [index,probe] of ['mural-hidden','mural-visible-control','mural-visible-control','mural-hidden'].entries()){
+        for(const [index,probe] of ['mural-stamps','mural-direct-stamps','mural-direct-stamps','mural-stamps'].entries()){
           await run('candidate',targets.candidate,'tunnel',probe,pairRunner,index+1);
         }
       }catch(error){
