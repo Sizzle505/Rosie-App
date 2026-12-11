@@ -524,3 +524,17 @@
 .page-captain:has(.captain-fullscreen-frame.is-expanded) .captain-fullscreen-frame:not(.is-expanded) .captain-cinematic * {
   animation-play-state: paused !important;
 }
+
+/* Offscreen cabinets are expensive even when their game loop is idle.
+ * Preserve their layout box and mounted state; let the browser skip only
+ * offscreen contents. Expanded cabinets and focused controls stay visible. */
+@supports (content-visibility: auto) {
+  .page-captain .captain-fullscreen-frame:not(.is-expanded):not(:focus-within) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none;
+  }
+  .page-captain .captain-fullscreen-frame.is-expanded,
+  .page-captain .captain-fullscreen-frame:focus-within {
+    content-visibility: visible;
+  }
+}
