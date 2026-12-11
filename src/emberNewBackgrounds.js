@@ -43,7 +43,7 @@ function clipNearFace(c,s,W,H,side,reach){
 // Cache the exact source plate at the destination's backing-pixel density.
 // Keep the original crop, alpha, face clipping and scrolling coordinates.
 const parallaxCaches=new WeakMap();
-function drawParallaxPlate(c,im,sx,sw,W,y,height,H){
+function drawParallaxPlate(c,im,sx,sw,W,y,height,H,target=c.canvas){
  // Trim only rows outside the canvas. Preserve the same source-to-screen
  // mapping and leave a two-pixel guard for interpolation at the boundary.
  const top=Math.max(y,-2),bottom=Math.min(y+height,H+2);
@@ -52,7 +52,6 @@ function drawParallaxPlate(c,im,sx,sw,W,y,height,H){
  const draw=(image,x,w,rows)=>{
   c.drawImage(image,x,rows*start,w,rows*span,0,top,W,bottom-top);
  };
- const target=c.canvas;
  if(typeof document==="undefined"||!target?.classList?.contains("ember-canvas")||!target.width||!target.height){
   draw(im,sx,sw,im.naturalHeight);return;
  }
@@ -90,6 +89,42 @@ function drawParallaxPlate(c,im,sx,sw,W,y,height,H){
  }
  draw(item.bitmap||item.raster,sx*width/iw,sw*width/iw,h);
 }
+// Limit Mobile WebKit's clip-and-resample operation to a native-resolution
+// band. The main surface gets one unclipped, pixel-aligned compositing blit.
+const faceBands=new WeakMap();
+function paintFaceBand(c,s,im,sx,sw,W,y,height,H,side,reach){
+ const target=c.canvas;
+ if(typeof window==="undefined"||window.innerWidth>759||window.innerWidth>window.innerHeight||
+    !target?.classList?.contains("ember-canvas"))return false;
+ const t=c.getTransform();
+ if(t.a<=0||t.d<=0||t.b||t.c||t.e||t.f)return false;
+ const top=Math.max(0,Math.floor(y*t.d)-2);
+ const bottom=Math.min(target.height,Math.ceil((y+height)*t.d)+2);
+ if(bottom<=top)return true;
+ let band=faceBands.get(target);
+ if(!band){
+  const canvas=document.createElement("canvas");
+  const ctx=canvas.getContext("2d");
+  if(!ctx)return false;
+  band={canvas,ctx};faceBands.set(target,band);
+ }
+ const {canvas,ctx}=band;
+ // Band height is stable across scrolling; pad for fractional-pixel alignment.
+ const rows=Math.min(target.height,Math.ceil(height*t.d)+6);
+ if(canvas.width!==target.width)canvas.width=target.width;
+ if(canvas.height!==rows)canvas.height=rows;
+ ctx.setTransform(1,0,0,1,0,0);
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ ctx.save();
+ ctx.imageSmoothingEnabled=c.imageSmoothingEnabled;
+ ctx.imageSmoothingQuality=c.imageSmoothingQuality;
+ ctx.setTransform(t.a,0,0,t.d,0,-top);
+ clipNearFace(ctx,s,W,H,side,reach);
+ drawParallaxPlate(ctx,im,sx,sw,W,y,height,H,target);
+ ctx.restore();
+ c.drawImage(canvas,0,0,canvas.width,bottom-top,0,top/t.d,canvas.width/t.a,(bottom-top)/t.d);
+ return true;
+}
 export function paintNewBackgroundParallax(c,s,assets,W,H){
  // 2026-11-25 feedback round: in world play each stage gets ONLY its
  // own world's overlay (Barkroot's hanging roots, Ruby's crystal
@@ -118,16 +153,18 @@ export function paintNewBackgroundParallax(c,s,assets,W,H){
   if(opacity<.004)continue;
   c.save();c.globalAlpha=opacity;
   if(layer.side===-1){
-   clipNearFace(c,s,W,H,-1,58);
-   // The source alpha dissipates naturally around the lower 45% of BG02;
-   // align that disappearance with the ceiling rather than the screen center.
-   const ceiling=surface(s.scroll+W*.5,-1);
-   const height=335;
-   drawParallaxPlate(c,im,sx,sw,W,ceiling-116,height,H);
+   // Align the layer's fade with the ceiling rather than the screen center.
+   const top=surface(s.scroll+W*.5,-1)-116,height=335;
+   if(!paintFaceBand(c,s,im,sx,sw,W,top,height,H,-1,58)){
+    clipNearFace(c,s,W,H,-1,58);
+    drawParallaxPlate(c,im,sx,sw,W,top,height,H);
+   }
   }else if(layer.side===1){
-   clipNearFace(c,s,W,H,1,64);
-   const floor=surface(s.scroll+W*.5,1);
-   drawParallaxPlate(c,im,sx,sw,W,floor-250,345,H);
+   const top=surface(s.scroll+W*.5,1)-250,height=345;
+   if(!paintFaceBand(c,s,im,sx,sw,W,top,height,H,1,64)){
+    clipNearFace(c,s,W,H,1,64);
+    drawParallaxPlate(c,im,sx,sw,W,top,height,H);
+   }
   }else{
    // Temple dust and stone tracery sit far behind the game; the organic rim
    // occludes the overlay so no rectilinear wall can cross playable space.
