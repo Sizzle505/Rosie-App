@@ -75,6 +75,62 @@ function alphaCorridorClip(c,s,side){
   c.closePath();c.clip();
 }
 
+// These terrain poses are fixed in world space. Cache the graded and
+// shadowed sprite in native backing pixels, then scroll that unchanged
+// raster. The destination's live corridor clip still applies.
+const terrainStamps=new WeakMap();
+const MAX_STAMP_PIXELS=3200000;
+function drawTerrainArt(c,img,x,y,w,h){
+  const target=c.canvas;
+  const direct=()=>c.drawImage(img,x,y,w,h);
+  if(typeof document==="undefined"||!target?.classList?.contains("ember-canvas")||
+     !c.shadowBlur||(c.filter&&c.filter!=="none")){direct();return;}
+  const {a,b,c:xy,d,e,f}=c.getTransform();
+  if(![a,b,xy,d,e,f].every(Number.isFinite)){direct();return;}
+  // Quantize scroll position only to half a backing pixel. Keep the
+  // vertical anchor, original scale, geometry and rotation intact.
+  const px=Math.round(e*2)/2,ex=Math.floor(px),ey=Math.floor(f),phaseX=px-ex,phaseY=f-ey;
+  let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+  for(const [u,v] of [[x,y],[x+w,y],[x,y+h],[x+w,y+h]]){
+    const dx=a*u+xy*v+phaseX,dy=b*u+d*v+phaseY;
+    left=Math.min(left,dx);right=Math.max(right,dx);top=Math.min(top,dy);bottom=Math.max(bottom,dy);
+  }
+  const pad=Math.ceil(c.shadowBlur*2.5)+2;
+  left=Math.floor(left)-pad;top=Math.floor(top)-pad;
+  const width=Math.ceil(right)+pad-left,height=Math.ceil(bottom)+pad-top,pixels=width*height;
+  if(pixels<=0||pixels>MAX_STAMP_PIXELS/2){direct();return;}
+  let cache=terrainStamps.get(target);
+  if(!cache){cache={images:new WeakMap(),seq:0,pixels:0,stamps:new Map()};terrainStamps.set(target,cache);}
+  let id=cache.images.get(img);
+  if(id===undefined){id=++cache.seq;cache.images.set(img,id);}
+  const key=[id,a,b,xy,d,phaseX,phaseY,x,y,w,h,c.globalAlpha,c.shadowBlur,c.shadowColor,c.imageSmoothingEnabled,c.imageSmoothingQuality].join(":");
+  let tile=cache.stamps.get(key);
+  if(tile)cache.stamps.delete(key);
+  else{
+    const raster=document.createElement("canvas");
+    raster.width=width;raster.height=height;raster.src=img.src;
+    const ctx=raster.getContext("2d");
+    if(!ctx){direct();return;}
+    ctx.setTransform(a,b,xy,d,phaseX-left,phaseY-top);
+    ctx.imageSmoothingEnabled=c.imageSmoothingEnabled;
+    ctx.imageSmoothingQuality=c.imageSmoothingQuality;
+    ctx.globalAlpha=c.globalAlpha;
+    ctx.shadowBlur=c.shadowBlur;ctx.shadowColor=c.shadowColor;
+    ctx.drawImage(img,x,y,w,h);
+    while(cache.pixels+pixels>MAX_STAMP_PIXELS&&cache.stamps.size){
+      const oldest=cache.stamps.keys().next().value;
+      cache.pixels-=cache.stamps.get(oldest).pixels;cache.stamps.delete(oldest);
+    }
+    tile={raster,pixels,left,top};cache.pixels+=pixels;
+  }
+  cache.stamps.set(key,tile);
+  c.save();
+  c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;
+  c.shadowColor="transparent";c.shadowBlur=0;
+  c.drawImage(tile.raster,ex+tile.left,ey+tile.top);
+  c.restore();
+}
+
 // The purpose-built transition pair is composited under the original detailed
 // formation. Each side has its own painted direction - never mirror a sprite -
 // so a roof/floor hazard grows naturally out of the surrounding tunnel wall.
@@ -104,8 +160,8 @@ function paintSlopeShoulders(c,s,item,screenX,side,assets){
     c.shadowBlur=7;c.shadowColor="rgba(13,7,10,.66)";
     // Deep ends face inward and overlap the core; shallow ends dissolve into
     // the continuous wall ribbon, eliminating the former pasted-on block.
-    if(side<0)c.drawImage(shoulder,-width*.54,-height+Math.min(148,item.depth*.70),width,height);
-    else c.drawImage(shoulder,-width*.54,-Math.min(148,item.depth*.70),width,height);
+    if(side<0)drawTerrainArt(c,shoulder,-width*.54,-height+Math.min(148,item.depth*.70),width,height);
+    else drawTerrainArt(c,shoulder,-width*.54,-Math.min(148,item.depth*.70),width,height);
     c.restore();
   }
 }
@@ -148,8 +204,8 @@ export function paintSculpturalTunnel(c,s,assets={}){
       // This is an illustrated *formation*, NOT a wallpaper panel.
       const organicSprite=softenedFormation(sprite,grade);
       if(softenedCache.get(sprite)?.get(grade)!==organicSprite)c.filter=grade;
-      if(side<0)c.drawImage(organicSprite,-drawWidth/2,-height+visualIntrusion,drawWidth,height);
-      else c.drawImage(organicSprite,-drawWidth/2,-visualIntrusion,drawWidth,height);
+      if(side<0)drawTerrainArt(c,organicSprite,-drawWidth/2,-height+visualIntrusion,drawWidth,height);
+      else drawTerrainArt(c,organicSprite,-drawWidth/2,-visualIntrusion,drawWidth,height);
       c.restore();
       drawn++;
     }
