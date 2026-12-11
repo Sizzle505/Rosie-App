@@ -198,16 +198,3 @@
     font-size:9px!important;letter-spacing:.02em!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;
   }
 }
-
-/* The fixed portrait game already covers the entire viewport. Keep the
- * other cabinets in flow so exiting restores scroll and mounted state, but
- * don't composite their hidden artwork or animate it behind the game. */
-@media (max-width:759px) and (orientation:portrait) {
-  .page-captain:has(.captain-fullscreen-frame.is-expanded)
-    .captain-fullscreen-frame:not(.is-expanded):not(:focus-within):not(:has([aria-modal="true"])),
-  .page-captain:has(.captain-fullscreen-frame.is-expanded)
-    .captain-fullscreen-frame:not(.is-expanded):not(:focus-within):not(:has([aria-modal="true"])) * {
-    visibility:hidden!important;
-    animation-play-state:paused!important;
-  }
-}
