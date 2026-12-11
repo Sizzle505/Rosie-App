@@ -44,15 +44,23 @@ function clipNearFace(c,s,W,H,side,reach){
 // Keep the original crop, alpha, face clipping and scrolling coordinates.
 const parallaxCaches=new WeakMap();
 function drawParallaxPlate(c,im,sx,sw,W,y,height,H){
+ // Trim only rows outside the canvas. Preserve the same source-to-screen
+ // mapping and leave a two-pixel guard for interpolation at the boundary.
+ const top=Math.max(y,-2),bottom=Math.min(y+height,H+2);
+ if(bottom<=top)return;
+ const start=(top-y)/height,span=(bottom-top)/height;
+ const draw=(image,x,w,rows)=>{
+  c.drawImage(image,x,rows*start,w,rows*span,0,top,W,bottom-top);
+ };
  const target=c.canvas;
  if(typeof document==="undefined"||!target?.classList?.contains("ember-canvas")||!target.width||!target.height){
-  c.drawImage(im,sx,0,sw,im.naturalHeight,0,y,W,height);return;
+  draw(im,sx,sw,im.naturalHeight);return;
  }
  const iw=im.naturalWidth,ih=im.naturalHeight;
  const width=Math.min(iw,Math.ceil(target.width*iw/sw/64)*64);
  const h=Math.min(ih,Math.ceil(target.height*height/H/64)*64);
  if(width*h>3000000||(width>=iw&&h>=ih)){
-  c.drawImage(im,sx,0,sw,ih,0,y,W,height);return;
+  draw(im,sx,sw,ih);return;
  }
  let cache=parallaxCaches.get(target);
  if(!cache){cache=new Map();parallaxCaches.set(target,cache);}
@@ -60,13 +68,13 @@ function drawParallaxPlate(c,im,sx,sw,W,y,height,H){
  if(!item||item.width!==width||item.height!==h){
   const raster=document.createElement("canvas");raster.width=width;raster.height=h;
   const ctx=raster.getContext("2d");
-  if(!ctx){c.drawImage(im,sx,0,sw,ih,0,y,W,height);return;}
+  if(!ctx){draw(im,sx,sw,ih);return;}
   ctx.imageSmoothingQuality="high";ctx.drawImage(im,0,0,width,h);
   item={raster,width,height:h};
  }
  cache.delete(im);cache.set(im,item);
  while(cache.size>2)cache.delete(cache.keys().next().value);
- c.drawImage(item.raster,sx*width/iw,0,sw*width/iw,h,0,y,W,height);
+ draw(item.raster,sx*width/iw,sw*width/iw,h);
 }
 export function paintNewBackgroundParallax(c,s,assets,W,H){
  // 2026-11-25 feedback round: in world play each stage gets ONLY its
