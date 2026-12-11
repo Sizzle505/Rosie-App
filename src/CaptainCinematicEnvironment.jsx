@@ -20,13 +20,34 @@ export default function CaptainCinematicEnvironment({ underway, boost, streak, t
   useEffect(() => {
     const video = videoRef.current;
     if (!video || reduceMotion || smallPortrait) return undefined;
+    const ownFrame = video.closest(".captain-fullscreen-frame");
+    const captainPage = video.closest(".page-captain");
+    const hasIntersection = typeof IntersectionObserver === "function";
+    let visible = !hasIntersection;
+    // Visibility:hidden does not stop a looping video from decoding. The
+    // underlying painting stays mounted while this decorative layer is paused.
     const syncVisibility = () => {
-      if (document.hidden) video.pause();
-      else video.play().catch(() => { /* static painting remains visible */ });
+      const expanded = captainPage?.querySelector(".captain-fullscreen-frame.is-expanded");
+      if (document.hidden || !visible || (expanded && expanded !== ownFrame)) {
+        if (!video.paused) video.pause();
+      } else if (video.paused) {
+        video.play().catch(() => { /* static painting remains available */ });
+      }
     };
+    const observer = hasIntersection ? new IntersectionObserver(([entry]) => {
+      visible = Boolean(entry?.isIntersecting && entry.intersectionRatio > 0);
+      syncVisibility();
+    }) : null;
+    observer?.observe(video);
+    const frameObserver = typeof MutationObserver === "function" ? new MutationObserver(syncVisibility) : null;
+    for (const frame of captainPage?.querySelectorAll(".captain-fullscreen-frame") ?? []) {
+      frameObserver?.observe(frame, { attributes: true, attributeFilter: ["class"] });
+    }
     document.addEventListener("visibilitychange", syncVisibility);
     syncVisibility();
     return () => {
+      observer?.disconnect();
+      frameObserver?.disconnect();
       document.removeEventListener("visibilitychange", syncVisibility);
       video.pause();
     };
@@ -53,11 +74,10 @@ export default function CaptainCinematicEnvironment({ underway, boost, streak, t
         key={composition}
         ref={videoRef}
         className="captain-cinematic-water"
-        autoPlay muted loop playsInline
+        muted loop playsInline
         preload="metadata"
         disablePictureInPicture
         src={`/captain-motion/captain-${composition}-water.${motionFormat}`}
-        onCanPlay={(event) => { if (!document.hidden) event.currentTarget.play().catch(() => {}); }}
       />}
       <img
         key={`mist-${composition}`}
