@@ -7,11 +7,14 @@ const targets={production:process.env.QA_PRODUCTION||'https://rosieverse.app',ca
 const results=[];
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function clickIf(loc){if(await loc.isVisible().catch(()=>false))await loc.click({timeout:5000});}
-async function sample(frame,game,ms=8500){
-  return frame.evaluate(({game,ms})=>new Promise(resolve=>{
+async function sample(frame,game,ms=8500,transformHook=true){
+  return frame.evaluate(({game,ms,transformHook})=>new Promise(resolve=>{
     const times=[],updates=[];let last=null,frameId=0,stopped=false,activeMs=0,endedPhase=null;
+    // Build an active-state cache once per frame, not on the painter's hot path.
+    const suite=game==='tunnel'?document.querySelector('.ember-suite'):null;
+    let tunnelActive=Boolean(suite?.querySelector('button[aria-label="Pause run"]:not(:disabled)'));
     const isActive=()=>{
-      if(game==='tunnel')return Boolean(document.querySelector('.ember-suite button[aria-label="Pause run"]:not(:disabled)'));
+      if(game==='tunnel')return tunnelActive;
       return game!=='cosmic'||document.querySelector('#veil')?.classList.contains('hidden')&& !['lose','win','level-clear','paused'].includes(document.querySelector('#veil')?.dataset.phase);
     };
     const selector=game==='yacht'?'.sea-pickup':game==='kuroi'?'.yacht-arena-actor':game==='cosmic'?'#board .sprite':null;
@@ -21,13 +24,13 @@ async function sample(frame,game,ms=8500){
         if(isActive()&&records.some(r=>r.target.matches?.(selector)||[...r.addedNodes].some(n=>n.matches?.(selector))))updates.push(performance.now());
       });
       observer.observe(document.body,{subtree:true,attributes:true,attributeFilter:['style'],childList:true});
-    }else{
-      const canvas=document.querySelector('.ember-suite canvas');
+    }else if(transformHook){
+      const canvas=suite?.querySelector('canvas');
       ctx=canvas?.getContext('2d');
-      if(ctx){oldTransform=ctx.setTransform;ctx.setTransform=function(...args){if(isActive())updates.push(performance.now());return oldTransform.apply(this,args)};}
+      if(ctx){oldTransform=ctx.setTransform;ctx.setTransform=function(...args){if(tunnelActive)updates.push(performance.now());return oldTransform.apply(this,args)};}
     }
     const start=performance.now();
-    function loop(t){if(stopped)return;if(isActive()){if(last!==null){times.push(t-last);activeMs+=t-last;}last=t;}else{last=null;endedPhase=game==='tunnel'?(window.__captainTunnelSteerProbe?.result||'tunnel-not-running'):document.querySelector('#veil')?.dataset.phase;}frameId=requestAnimationFrame(loop);}
+    function loop(t){if(stopped)return;if(suite)tunnelActive=Boolean(suite.querySelector('button[aria-label="Pause run"]:not(:disabled)'));if(isActive()){if(last!==null){times.push(t-last);activeMs+=t-last;}last=t;}else{last=null;endedPhase=game==='tunnel'?(window.__captainTunnelSteerProbe?.result||'tunnel-not-running'):document.querySelector('#veil')?.dataset.phase;}frameId=requestAnimationFrame(loop);}
     frameId=requestAnimationFrame(loop);
     setTimeout(()=>{
       stopped=true;cancelAnimationFrame(frameId);observer?.disconnect();if(ctx&&oldTransform)ctx.setTransform=oldTransform;
@@ -38,10 +41,10 @@ async function sample(frame,game,ms=8500){
       resolve({samples:times.length,fps:round(1000*times.length/total),
         low1:round(1000*slow.length/slow.reduce((a,b)=>a+b,0)),p95Ms:round(sorted[Math.floor(sorted.length*.05)]),
         framesOver25ms:times.filter(x=>x>25).length,framesOver50ms:times.filter(x=>x>50).length,
-        observedMotionHz:round(unique.length/activeMs*1000),
+        observedMotionHz:game==='tunnel'&&!transformHook?null:round(unique.length/activeMs*1000),
         activeMs:round(activeMs),endedPhase,durationMs:round(performance.now()-start),visible:!document.hidden});
     },ms);
-  }),{game,ms});
+  }),{game,ms,transformHook});
 }
 
 // Separate diagnostic passes so tracing overhead never changes the release benchmark.
@@ -353,7 +356,7 @@ async function run(label,base,game,diagnostic=null,runner=browser,trial=null){
         await cdp.send('Tracing.start',{transferMode:'ReturnAsStream',
           categories:'devtools.timeline,disabled-by-default-devtools.timeline.frame,cc,gpu,viz'});
       }
-      const [stats,touchEvents]=await Promise.all([sample(frame,game,4600),diagnostic==='touch'?checkTunnelTouch(page):input(4)]);
+      const [stats,touchEvents]=await Promise.all([sample(frame,game,4600,diagnostic!=='fixed-raster-hook-off'),diagnostic==='touch'?checkTunnelTouch(page):input(4)]);
       const heldPointerSteering=diagnostic==='touch'?await checkHeldSteering(page):null;
       let screenshot=null;
       if(diagnostic==='touch'||(!mobile&&['full','untraced','reduced-backing'].includes(diagnostic))){
@@ -465,7 +468,7 @@ try{
   if(!mobile&&process.env.QA_TUNNEL_TRACE!=='0'){
     for(const [label,base] of Object.entries(targets))await run(label,base,'tunnel','full');
     await run('candidate',targets.candidate,'tunnel','isolated');
-    for(const [i,probe] of ['control','no-images','no-shapes','no-clips','no-draw','control'].entries()){
+    for(const [i,probe] of ['control','no-images','no-shapes','no-clips','no-draw','hook-off','control'].entries()){
       await run('candidate',targets.candidate,'tunnel','fixed-raster-'+probe,browser,i+1);
     }
   }
@@ -509,4 +512,4 @@ try{
     }
   }
 }finally{await browser.close();await mkdir('artifacts/captain-perf',{recursive:true});await writeFile('artifacts/captain-perf/results.json',JSON.stringify(results,null,2));}
-if(results.some(r=>r.error||(!r.stillActive&&!(r.game==='cosmic'&&['lose','win','level-clear'].includes(r.diagnostics?.phase)))||!r.visible||!r.samples||r.activeMs<2000||r.errors.length||r.assetErrors.length))process.exitCode=1;
+if(results.some(r=>r.error||(!r.stillActive&&!(r.game==='cosmic'&&['lose','win','level-clear'].includes(r.diagnostics?.phase)))||!r.visible||!r.samples||r.activeMs<(r.game==='tunnel'?5500:2000)||(r.game==='tunnel'&&r.endedPhase)||r.errors.length||r.assetErrors.length))process.exitCode=1;
