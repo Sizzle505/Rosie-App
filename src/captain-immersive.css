@@ -525,11 +525,11 @@
   animation-play-state: paused !important;
 }
 
-/* Offscreen cabinets are expensive even when their game loop is idle.
- * Preserve their layout box and mounted state; let the browser skip only
- * offscreen contents. Expanded cabinets and focused controls stay visible. */
+/* Skip offscreen paint for same-document game cabinets. Do not contain the
+ * Cosmic iframe: it needs to load and accept input before crossing the
+ * fullscreen boundary. Keep expanded, focused and modal cabinets visible. */
 @supports (content-visibility: auto) {
-  .page-captain .captain-fullscreen-frame:not(.is-expanded):not(:focus-within) {
+  .page-captain .captain-fullscreen-frame:not(.captain-fs-cosmic):not(.is-expanded):not(:focus-within):not(:has([aria-modal="true"])) {
     content-visibility: auto;
     contain-intrinsic-size: auto none;
   }
