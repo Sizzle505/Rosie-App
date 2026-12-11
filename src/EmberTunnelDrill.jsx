@@ -669,6 +669,8 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
         if(steerProbe){
           steerProbe.pitch=s.pitch;steerProbe.y=s.y;
           steerProbe.up=pressed.current.up;steerProbe.down=pressed.current.down;
+          steerProbe.gameTime=s.time;steerProbe.hull=s.hull;steerProbe.result=s.result;
+          steerProbe.stageIndex=s.stageIndex;steerProbe.running=s.running;
         }
         if(!hadBoss&&s.boss&&!s.ended){
           window.dispatchEvent(new CustomEvent("rosieverse:music:scene",{

@@ -619,9 +619,10 @@ export function paintDrill(c,s,portrait,particles=[],assets={},horizontalCorrect
   const profile=typeof window!=="undefined"?window.__captainTunnelProfile:null;
   let stamp=profile?performance.now():0;
   const lap=profile?(name)=>{const now=performance.now();const v=profile[name]||(profile[name]={calls:0,ms:0,max:0});const elapsed=now-stamp;v.calls++;v.ms+=elapsed;v.max=Math.max(v.max,elapsed);stamp=now;}:()=>{};
-  c.clearRect(0,0,W,H);
-  // During a boss the arena is the scenic base; otherwise the route scenery.
-  if(s.boss)paintBossArena(c,s,assets);
+  // Route scenery begins by overwriting the entire surface with an opaque
+  // fill. Avoid clearing the same pixels first; the translucent boss intro
+  // and its unloaded-art fallback still need a transparent clear.
+  if(s.boss){c.clearRect(0,0,W,H);paintBossArena(c,s,assets);}
   else scenery(c,s,assets,lap);
   lap("sceneryDetails");
   wallDepth(c,s);

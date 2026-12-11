@@ -363,14 +363,19 @@ async function run(label,base,game,diagnostic=null,runner=browser,trial=null){
       console.log('CAPTAIN_TUNNEL_TRACE '+JSON.stringify(report));
       return;
     }
-    if(game==='tunnel')await frame.evaluate(()=>{window.__captainTunnelProfile={};});
+    if(game==='tunnel')await frame.evaluate(()=>{
+      window.__captainTunnelProfile={};
+      window.__captainTunnelSteerProbe={};
+    });
     const [stats]=await Promise.all([sample(frame,game),input()]);
     const diagnostics=await frame.evaluate(game=>{
       if(game==='tunnel'){
         const canvas=document.querySelector('.ember-canvas'),rect=canvas?.getBoundingClientRect();
         const profile=window.__captainTunnelProfile;
+        const runState=window.__captainTunnelSteerProbe;
         delete window.__captainTunnelProfile;
-        return {canvasPixels:canvas?canvas.width*canvas.height:null,
+        delete window.__captainTunnelSteerProbe;
+        return {runState,canvasPixels:canvas?canvas.width*canvas.height:null,
           canvasSize:canvas?[canvas.width,canvas.height]:null,cssSize:rect?[rect.width,rect.height]:null,
           painterProfile:profile};
       }
