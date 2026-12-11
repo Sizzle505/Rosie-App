@@ -14,17 +14,27 @@ const ready = im => !!(im && im.complete && im.naturalWidth > 0);
 // crop a rock with a rectangular screen-space box or alter its original file.
 // A 16% horizontal falloff hides literal source-image boundaries while leaving
 // the physically central crystal/root silhouette and collision core untouched.
+// Cache static color grades with the alpha-tapered sprite so drawing a moving
+// frame does not allocate and filter an intermediate surface for every rock.
 const softenedCache=new WeakMap();
-export function softenedFormation(im){
+export function softenedFormation(im,filter="none"){
   if(!ready(im))return im;
-  const found=softenedCache.get(im);
+  let variants=softenedCache.get(im);
+  if(!variants){variants=new Map();softenedCache.set(im,variants);}
+  const found=variants.get(filter);
   if(found)return found;
   const off=document.createElement("canvas");
   off.width=im.naturalWidth;off.height=im.naturalHeight;
   const ctx=off.getContext("2d",{alpha:true});
   if(!ctx)return im;
+  if(filter!=="none"){
+    if(typeof ctx.filter!=="string")return softenedFormation(im);
+    ctx.filter=filter;
+    if(ctx.filter==="none")return softenedFormation(im);
+  }
   ctx.clearRect(0,0,off.width,off.height);
   ctx.drawImage(im,0,0);
+  ctx.filter="none";
   ctx.globalCompositeOperation="destination-in";
   const mask=ctx.createLinearGradient(0,0,off.width,0);
   mask.addColorStop(0,"rgba(255,255,255,0)");
@@ -37,7 +47,7 @@ export function softenedFormation(im){
   // Preserve provenance for the real Canvas draw-call verifier. Source pixels
   // are used throughout, and the manifest-verified file is still the origin.
   off.src=im.src;
-  softenedCache.set(im,off);
+  variants.set(filter,off);
   return off;
 }
 
@@ -88,9 +98,10 @@ function paintSlopeShoulders(c,s,item,screenX,side,assets){
     c.translate(screenX+direction*offset,worldSurface(world,side));
     c.rotate(thetaAt(world,side));
     c.globalAlpha=.98;
-    c.filter="contrast(1.04) saturate(1.03)";
+    const grade="contrast(1.04) saturate(1.03)";
+    const shoulder=softenedFormation(slope,grade);
+    if(softenedCache.get(slope)?.get(grade)!==shoulder)c.filter=grade;
     c.shadowBlur=7;c.shadowColor="rgba(13,7,10,.66)";
-    const shoulder=softenedFormation(slope);
     // Deep ends face inward and overlap the core; shallow ends dissolve into
     // the continuous wall ribbon, eliminating the former pasted-on block.
     if(side<0)c.drawImage(shoulder,-width*.54,-height+Math.min(148,item.depth*.70),width,height);
@@ -132,10 +143,11 @@ export function paintSculpturalTunnel(c,s,assets={}){
       c.globalAlpha=item.alpha;
       c.shadowBlur=item.obstacle?21:10;
       c.shadowColor=item.obstacle?"rgba(12,6,12,.84)":"rgba(8,6,13,.72)";
-      c.filter=item.obstacle?"contrast(1.22) saturate(1.12)":"contrast(1.07) saturate(1.04)";
+      const grade=item.obstacle?"contrast(1.22) saturate(1.12)":"contrast(1.07) saturate(1.04)";
       // Top: preserved roots hang DOWN, floor: crystal relief rises UP.
       // This is an illustrated *formation*, NOT a wallpaper panel.
-      const organicSprite=softenedFormation(sprite);
+      const organicSprite=softenedFormation(sprite,grade);
+      if(softenedCache.get(sprite)?.get(grade)!==organicSprite)c.filter=grade;
       if(side<0)c.drawImage(organicSprite,-drawWidth/2,-height+visualIntrusion,drawWidth,height);
       else c.drawImage(organicSprite,-drawWidth/2,-visualIntrusion,drawWidth,height);
       c.restore();
