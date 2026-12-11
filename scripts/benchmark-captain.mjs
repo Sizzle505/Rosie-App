@@ -98,7 +98,28 @@ async function applyTunnelProbe(page,mode){
     if(!canvas||!ctx)throw Error('Tunnel canvas unavailable for diagnostic');
     const starting=[canvas.width,canvas.height];
     const before=canvas.getBoundingClientRect();
-    if(mode==='reduced-backing'){
+    if(mode.startsWith('fixed-raster-')){
+      // Test the painter at normal-quality backing. Prevent the adaptive
+      // scaler from changing the test's pixel workload mid-sample.
+      const area=Math.max(1,before.width*before.height);
+      const dpr=Math.min(devicePixelRatio||1,2,Math.sqrt(1250000/area));
+      const pinned=[Math.round(before.width*dpr),Math.round(before.height*dpr)];
+      for(const [axis,index] of [['width',0],['height',1]]){
+        const prop=Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype,axis);
+        prop.set.call(canvas,Math.max(1,pinned[index]));
+        Object.defineProperty(canvas,axis,{configurable:true,get(){return prop.get.call(this);},set(){}});
+      }
+      const after=canvas.getBoundingClientRect();
+      if(Math.abs(before.width-after.width)>1||Math.abs(before.height-after.height)>1)
+        throw Error('Pinned backing changed visible layout');
+      const omitted={
+        'fixed-raster-no-images':['drawImage'],
+        'fixed-raster-no-shapes':['fill','stroke','fillRect','strokeRect','fillText','strokeText'],
+        'fixed-raster-no-clips':['clip'],
+        'fixed-raster-no-draw':['drawImage','fill','stroke','clip','fillRect','strokeRect','clearRect','fillText','strokeText','putImageData']
+      };
+      for(const name of omitted[mode]||[])if(typeof ctx[name]==='function')ctx[name]=()=>{};
+    }else if(mode==='reduced-backing'){
       canvas.width=Math.max(1,Math.round(canvas.width*.55));
       canvas.height=Math.max(1,Math.round(canvas.height*.55));
       const after=canvas.getBoundingClientRect();
@@ -342,6 +363,9 @@ try{
   if(!mobile&&process.env.QA_TUNNEL_TRACE!=='0'){
     for(const [label,base] of Object.entries(targets))await run(label,base,'tunnel','full');
     await run('candidate',targets.candidate,'tunnel','isolated');
+    for(const [i,probe] of ['control','no-images','no-shapes','no-clips','no-draw','control'].entries()){
+      await run('candidate',targets.candidate,'tunnel','fixed-raster-'+probe,browser,i+1);
+    }
   }
   if(process.env.QA_TUNNEL_TRACE!=='0'){
     for(const probe of ['untraced','reduced-backing','no-draw'])await run('candidate',targets.candidate,'tunnel',probe);
