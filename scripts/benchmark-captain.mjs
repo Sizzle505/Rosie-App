@@ -159,6 +159,30 @@ async function referenceCadence(browser,base){
     await page.locator('.loading-screen').waitFor({state:'hidden',timeout:20000}).catch(()=>{});
     const idle=await cadence('captain-idle');
     console.log('CAPTAIN_REFERENCE '+JSON.stringify({device:mobile?'iPhone-sized WebKit':'Desktop Chromium',idle}));
+    // Separate fresh-page probes: distinguish inactive iframe execution from
+    // CSS animation/painting and from the rest of the mounted application.
+    for(const probe of ['idle-no-cosmic','idle-no-css-motion','idle-paint-isolated']){
+      await page.goto('about:blank');
+      await goToCaptain(page,base);
+      await page.locator('.ember-suite').waitFor({state:'visible',timeout:25000});
+      await page.locator('.loading-screen').waitFor({state:'hidden',timeout:20000}).catch(()=>{});
+      const changed=probe==='idle-paint-isolated'?await isolateTunnelPaint(page):await page.evaluate(probe=>{
+        if(probe==='idle-no-cosmic'){
+          const frames=[...document.querySelectorAll('iframe[title*="Cosmic Odyssey"]')];
+          for(const frame of frames)frame.src='about:blank';
+          return frames.length;
+        }
+        const style=document.createElement('style');
+        style.textContent='*,*::before,*::after{animation-play-state:paused!important;transition:none!important}';
+        document.head.append(style);
+        return 1;
+      },probe);
+      await sleep(1000);
+      const result=await cadence(probe);
+      console.log('CAPTAIN_REFERENCE '+JSON.stringify({device:mobile?'iPhone-sized WebKit':'Desktop Chromium',probe,changed,result}));
+      // Hash navigation alone does not restore modified DOM.
+      await page.goto('about:blank');
+    }
   }finally{await context.close();}
 }
 async function checkTunnelTouch(page){
