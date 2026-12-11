@@ -161,12 +161,40 @@ async function referenceCadence(browser,base){
     console.log('CAPTAIN_REFERENCE '+JSON.stringify({device:mobile?'iPhone-sized WebKit':'Desktop Chromium',idle}));
     // Separate fresh-page probes: distinguish inactive iframe execution from
     // CSS animation/painting and from the rest of the mounted application.
-    for(const probe of ['idle-no-cosmic','idle-no-css-motion','idle-no-outer-atmosphere','idle-no-yacht-atmosphere','idle-no-other-cabinets','idle-paint-isolated']){
+    const layerProbes={
+      'idle-no-filter':['filter','none'],
+      'idle-no-backdrop-filter':['backdrop-filter','none'],
+      'idle-no-mask':['mask-image','none'],
+      'idle-no-fixed-background':['background-attachment','scroll']
+    };
+    for(const probe of ['idle-no-cosmic','idle-no-css-motion','idle-no-outer-atmosphere','idle-no-yacht-atmosphere','idle-no-other-cabinets','idle-paint-isolated',...Object.keys(layerProbes)]){
       await page.goto('about:blank');
       await goToCaptain(page,base);
       await page.locator('.ember-suite').waitFor({state:'visible',timeout:25000});
       await page.locator('.loading-screen').waitFor({state:'hidden',timeout:20000}).catch(()=>{});
-      const changed=probe==='idle-paint-isolated'?await isolateTunnelPaint(page):await page.evaluate(probe=>{
+      const layer=layerProbes[probe];
+      const before=layer?await cadence(probe+'-before'):null;
+      const changed=layer?await page.evaluate(([property,replacement])=>{
+        const samples=[];
+        let count=0;
+        for(const node of document.querySelectorAll('body,body *')){
+          const rect=node.getBoundingClientRect();
+          if(rect.width===0||rect.height===0||rect.bottom<=0||rect.right<=0||rect.top>=innerHeight||rect.left>=innerWidth)continue;
+          for(const pseudo of ['', '::before', '::after']){
+            const style=getComputedStyle(node,pseudo||null);
+            if(style.display==='none'||style.visibility==='hidden'||(pseudo&&['none','normal'].includes(style.content)))continue;
+            const value=style.getPropertyValue(property);
+            if(property==='background-attachment'?!value.includes('fixed'):(!value||value==='none'))continue;
+            count++;
+            if(samples.length<12)samples.push({tag:node.tagName,classes:(node.getAttribute('class')||'').slice(0,160),pseudo,value:value.slice(0,140)});
+          }
+        }
+        const style=document.createElement('style');
+        const prefix=property==='backdrop-filter'||property==='mask-image'?'-webkit-'+property+':'+replacement+'!important;':'';
+        style.textContent='*,*::before,*::after{'+prefix+property+':'+replacement+'!important}';
+        document.head.append(style);
+        return {count,samples};
+      },layer):probe==='idle-paint-isolated'?await isolateTunnelPaint(page):await page.evaluate(probe=>{
         if(probe==='idle-no-cosmic'){
           const frames=[...document.querySelectorAll('iframe[title*="Cosmic Odyssey"]')];
           for(const frame of frames)frame.src='about:blank';
@@ -193,7 +221,7 @@ async function referenceCadence(browser,base){
       },probe);
       await sleep(1000);
       const result=await cadence(probe);
-      console.log('CAPTAIN_REFERENCE '+JSON.stringify({device:mobile?'iPhone-sized WebKit':'Desktop Chromium',probe,changed,result}));
+      console.log('CAPTAIN_REFERENCE '+JSON.stringify({device:mobile?'iPhone-sized WebKit':'Desktop Chromium',probe,changed,result,...(before?{before}:{})}));
       // Hash navigation alone does not restore modified DOM.
       await page.goto('about:blank');
     }
