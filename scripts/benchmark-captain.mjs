@@ -10,7 +10,10 @@ async function clickIf(loc){if(await loc.isVisible().catch(()=>false))await loc.
 async function sample(frame,game,ms=8500){
   return frame.evaluate(({game,ms})=>new Promise(resolve=>{
     const times=[],updates=[];let last=null,frameId=0,stopped=false,activeMs=0,endedPhase=null;
-    const isActive=()=>game!=='cosmic'||document.querySelector('#veil')?.classList.contains('hidden')&& !['lose','win','level-clear','paused'].includes(document.querySelector('#veil')?.dataset.phase);
+    const isActive=()=>{
+      if(game==='tunnel')return Boolean(document.querySelector('.ember-suite button[aria-label="Pause run"]:not(:disabled)'));
+      return game!=='cosmic'||document.querySelector('#veil')?.classList.contains('hidden')&& !['lose','win','level-clear','paused'].includes(document.querySelector('#veil')?.dataset.phase);
+    };
     const selector=game==='yacht'?'.sea-pickup':game==='kuroi'?'.yacht-arena-actor':game==='cosmic'?'#board .sprite':null;
     let observer,oldTransform,ctx;
     if(selector){
@@ -21,10 +24,10 @@ async function sample(frame,game,ms=8500){
     }else{
       const canvas=document.querySelector('.ember-suite canvas');
       ctx=canvas?.getContext('2d');
-      if(ctx){oldTransform=ctx.setTransform;ctx.setTransform=function(...args){updates.push(performance.now());return oldTransform.apply(this,args)};}
+      if(ctx){oldTransform=ctx.setTransform;ctx.setTransform=function(...args){if(isActive())updates.push(performance.now());return oldTransform.apply(this,args)};}
     }
     const start=performance.now();
-    function loop(t){if(stopped)return;if(isActive()){if(last!==null){times.push(t-last);activeMs+=t-last;}last=t;}else{last=null;endedPhase=document.querySelector('#veil')?.dataset.phase;}frameId=requestAnimationFrame(loop);}
+    function loop(t){if(stopped)return;if(isActive()){if(last!==null){times.push(t-last);activeMs+=t-last;}last=t;}else{last=null;endedPhase=game==='tunnel'?(window.__captainTunnelSteerProbe?.result||'tunnel-not-running'):document.querySelector('#veil')?.dataset.phase;}frameId=requestAnimationFrame(loop);}
     frameId=requestAnimationFrame(loop);
     setTimeout(()=>{
       stopped=true;cancelAnimationFrame(frameId);observer?.disconnect();if(ctx&&oldTransform)ctx.setTransform=oldTransform;
@@ -367,7 +370,15 @@ async function run(label,base,game,diagnostic=null,runner=browser,trial=null){
       window.__captainTunnelProfile={};
       window.__captainTunnelSteerProbe={};
     });
-    const [stats]=await Promise.all([sample(frame,game),input()]);
+    // The benchmark's long full-deflection script can drive a healthy drill
+    // into hazards before timing ends. Use the same gentle opening segment
+    // on both builds; active/continuity checks and held-steering QA stay separate.
+    const openingRoute=async()=>{
+      for(const key of ['ArrowUp','ArrowDown','ArrowUp','ArrowDown']){
+        await page.keyboard.down(key);await sleep(160);await page.keyboard.up(key);await sleep(940);
+      }
+    };
+    const [stats]=await Promise.all([sample(frame,game,game==='tunnel'?6200:8500),game==='tunnel'?openingRoute():input()]);
     const diagnostics=await frame.evaluate(game=>{
       if(game==='tunnel'){
         const canvas=document.querySelector('.ember-canvas'),rect=canvas?.getBoundingClientRect();
