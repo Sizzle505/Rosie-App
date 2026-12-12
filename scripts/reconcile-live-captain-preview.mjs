@@ -1,5 +1,5 @@
-// Preview-only build probe. Refuses live aliases or mismatched source.
-import{readFile as R,writeFile as W,mkdir as M,mkdtemp as D}from'node:fs/promises';import{createHash as H}from'node:crypto';import{spawnSync as S}from'node:child_process';import{dirname as P}from'node:path';if(process.env.VERCEL_ENV!=='preview')throw Error('This rehearsal must run in Preview only');
+// Applies the reviewed Captain changes only to the SHA-verified live source.
+import{readFile as R,writeFile as W,mkdir as M,mkdtemp as D}from'node:fs/promises';import{createHash as H}from'node:crypto';import{spawnSync as S}from'node:child_process';import{dirname as P}from'node:path';const allowed=process.argv[2]==='--production'?'production':'preview';if(process.env.VERCEL_ENV!==allowed)throw Error('Incorrect Vercel deployment environment');
 const hash=b=>H('sha1').update(b).digest('hex');if(hash(await R('package.json'))!=='8a30e008b5d4048efaed135aab6dbfb411decb1f'||hash(await R('src/main.jsx'))!=='79f5f5b161d226833cf0edc9d847a49a445c9b3f')throw Error('Not the exact live Rosie source');
 const B='a64455cd416db5e8a118438f4b481468b339ab34',N='4275dd0dd734f65819312cafa9019a1daa905a20',root='https://raw.githubusercontent.com/Sizzle505/Rosie-App/';
 const get=async(ref,p)=>{const r=await fetch(root+ref+'/'+p);if(!r.ok)throw Error(ref+' '+p+' '+r.status);return Buffer.from(await r.arrayBuffer())};
