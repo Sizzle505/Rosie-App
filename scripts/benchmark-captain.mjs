@@ -1,7 +1,8 @@
 import { chromium, webkit, devices } from 'playwright';
 import { mkdir, writeFile, appendFile, readFile } from 'node:fs/promises';
-const mobile=process.env.QA_DEVICE==='iphone';
-const browser=await (mobile?webkit:chromium).launch({headless:true});
+const mobile=['iphone','portrait-chromium'].includes(process.env.QA_DEVICE);
+const portraitChromium=process.env.QA_DEVICE==='portrait-chromium';
+const browser=await (mobile&&!portraitChromium?webkit:chromium).launch({headless:true});
 const options=mobile?{...devices['iPhone 13'],deviceScaleFactor:3}:{viewport:{width:1440,height:900},deviceScaleFactor:1};
 const targets={production:process.env.QA_PRODUCTION||'https://rosieverse.app',candidate:process.env.QA_CANDIDATE||'http://127.0.0.1:4173'};
 const results=[];
@@ -188,12 +189,12 @@ async function referenceCadence(browser,base){
     const blank=await cadence('blank');
     await page.setContent('<canvas width="752" height="828" style="width:376px;height:414px"></canvas>');
     const canvas=await cadence('canvas');
-    console.log('CAPTAIN_REFERENCE '+JSON.stringify({device:mobile?'iPhone-sized WebKit':'Desktop Chromium',blank,canvas}));
+    console.log('CAPTAIN_REFERENCE '+JSON.stringify({device:portraitChromium?'Portrait Chromium':mobile?'iPhone-sized WebKit':'Desktop Chromium',blank,canvas}));
     await goToCaptain(page,base);
     await page.locator('.ember-suite').waitFor({state:'visible',timeout:25000});
     await page.locator('.loading-screen').waitFor({state:'hidden',timeout:20000}).catch(()=>{});
     const idle=await cadence('captain-idle');
-    console.log('CAPTAIN_REFERENCE '+JSON.stringify({device:mobile?'iPhone-sized WebKit':'Desktop Chromium',idle}));
+    console.log('CAPTAIN_REFERENCE '+JSON.stringify({device:portraitChromium?'Portrait Chromium':mobile?'iPhone-sized WebKit':'Desktop Chromium',idle}));
     // Separate fresh-page probes: distinguish inactive iframe execution from
     // CSS animation/painting and from the rest of the mounted application.
     const layerProbes={
@@ -256,7 +257,7 @@ async function referenceCadence(browser,base){
       },probe);
       await sleep(1000);
       const result=await cadence(probe);
-      console.log('CAPTAIN_REFERENCE '+JSON.stringify({device:mobile?'iPhone-sized WebKit':'Desktop Chromium',probe,changed,result,...(before?{before}:{})}));
+      console.log('CAPTAIN_REFERENCE '+JSON.stringify({device:portraitChromium?'Portrait Chromium':mobile?'iPhone-sized WebKit':'Desktop Chromium',probe,changed,result,...(before?{before}:{})}));
       // Hash navigation alone does not restore modified DOM.
       await page.goto('about:blank');
     }
@@ -415,7 +416,7 @@ async function run(label,base,game,diagnostic=null,runner=browser,trial=null){
       }
       const finalBacking=await page.locator('.ember-canvas').evaluate(c=>[c.width,c.height]);
       const trace=useTrace?await writeTunnelTrace(cdp,'tunnel-'+label+'-'+diagnostic):null;
-      const report={label,device:mobile?'iPhone-sized WebKit':'Desktop Chromium',diagnostic,trial,hiddenSiblings,setup,finalBacking,stats,trace,screenshot,touchEvents:touchEvents??null,heldPointerSteering,mural,errors,assetErrors:[...new Set(assets)]};
+      const report={label,device:portraitChromium?'Portrait Chromium':mobile?'iPhone-sized WebKit':'Desktop Chromium',diagnostic,trial,hiddenSiblings,setup,finalBacking,stats,trace,screenshot,touchEvents:touchEvents??null,heldPointerSteering,mural,errors,assetErrors:[...new Set(assets)]};
       console.log('CAPTAIN_TUNNEL_TRACE '+JSON.stringify(report));
       if(mobile&&diagnostic==='touch'){
         await page.waitForFunction(()=>{
@@ -466,7 +467,7 @@ async function run(label,base,game,diagnostic=null,runner=browser,trial=null){
       return {};
     },game);
     const stillActive=game==='cosmic'?await frame.locator('#veil.hidden').count()>0:game==='tunnel'?await active.isVisible()&&await active.isEnabled():await active.isVisible();
-    const result={label,game,device:mobile?'iPhone-sized WebKit':'Desktop Chromium',...stats,diagnostics,stillActive,errors,assetErrors:[...new Set(assets)]};
+    const result={label,game,device:portraitChromium?'Portrait Chromium':mobile?'iPhone-sized WebKit':'Desktop Chromium',...stats,diagnostics,stillActive,errors,assetErrors:[...new Set(assets)]};
     console.log('CAPTAIN_BENCHMARK '+JSON.stringify(result));
     results.push(result);
   }catch(e){const result={label,game,error:String(e),errors,assetErrors:[...new Set(assets)]};if(diagnostic){console.log((diagnostic.startsWith('yacht-ornaments-')?'CAPTAIN_YACHT_ORNAMENTS ':'CAPTAIN_TUNNEL_TRACE ')+JSON.stringify({...result,diagnostic,trial}));process.exitCode=1;}else{console.log('CAPTAIN_BENCHMARK '+JSON.stringify(result));results.push(result);}}
@@ -560,7 +561,7 @@ try{
   if(process.env.QA_TUNNEL_TRACE!=='0'){
     for(const probe of ['untraced','reduced-backing','no-draw'])await run('candidate',targets.candidate,'tunnel',probe);
     try{await referenceCadence(browser,targets.candidate);}catch(error){
-      console.log('CAPTAIN_REFERENCE '+JSON.stringify({device:mobile?'iPhone-sized WebKit':'Desktop Chromium',error:String(error)}));
+      console.log('CAPTAIN_REFERENCE '+JSON.stringify({device:portraitChromium?'Portrait Chromium':mobile?'iPhone-sized WebKit':'Desktop Chromium',error:String(error)}));
       process.exitCode=1;
     }
     if(mobile){

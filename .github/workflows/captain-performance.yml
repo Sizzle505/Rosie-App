@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [desktop, iphone]
+        device: [desktop, iphone, portrait-chromium]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,6 +37,7 @@ jobs:
       - name: Compare live production and candidate with real gameplay
         env:
           QA_DEVICE: ${{ matrix.device }}
+          QA_TUNNEL_TRACE: ${{ matrix.device == 'portrait-chromium' && '0' || '1' }}
         run: |
           npm run preview -- --host 127.0.0.1 > /tmp/captain-preview.log 2>&1 &
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
