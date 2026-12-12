@@ -538,3 +538,23 @@
     content-visibility: visible;
   }
 }
+
+/* Mobile WebKit can repeatedly rasterize full-course masks, blend layers,
+ * and weather over the moving yacht. Keep the scenic plates, wakes, lane
+ * cues, obstacles, boost and collection feedback. Pause only the ambient
+ * ornaments while a portrait touch race is underway. */
+@media (max-width: 680px) and (pointer: coarse) and (orientation: portrait) {
+  .captain-fs-yacht.is-expanded .yacht-course.is-underway
+    :is(.captain-cinematic-mist,.captain-cinematic-cloud,.captain-cinematic-sail) {
+    animation-play-state: paused !important;
+  }
+  .captain-fs-yacht.is-expanded .yacht-course.is-underway
+    :is(.captain-cinematic-current,.captain-cinematic-wave-glints,.captain-cinematic-water-stars,.captain-cinematic-birds,.captain-cinematic-petals),
+  .captain-fs-yacht.is-expanded .yacht-course.is-underway .captain-cinematic-sun-track::after {
+    display: none !important;
+  }
+  .captain-fs-yacht.is-expanded .yacht-course.is-underway .captain-painted-lantern {
+    animation-play-state: paused !important;
+    mix-blend-mode: normal;
+  }
+}
