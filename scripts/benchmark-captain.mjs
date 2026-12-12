@@ -352,6 +352,40 @@ async function run(label,base,game,diagnostic=null,runner=browser,trial=null){
       for(let i=0;i<cycles;i++){const key=game==='tunnel'?(i%2?'ArrowUp':'ArrowDown'):(i%2?'ArrowLeft':'ArrowRight');
         await page.keyboard.down(key);await sleep(480);await page.keyboard.up(key);await sleep(530);}
     };
+    if(diagnostic?.startsWith('yacht-ornaments-')){
+      const enabled=diagnostic==='yacht-ornaments-reduced';
+      const ornament=await page.evaluate(enabled=>{
+        const root=document.querySelector('.captain-fs-yacht.is-expanded .yacht-course.is-underway');
+        const current=root?.querySelector('.captain-cinematic-current');
+        if(!current||!matchMedia('(max-width:680px) and (pointer:coarse) and (orientation:portrait)').matches)
+          throw Error('Portrait touch Yacht ornament experiment did not mount');
+        let matched=0;
+        const visit=rules=>{
+          for(const rule of rules){
+            if(rule.selectorText?.includes('.captain-fs-yacht.is-expanded .yacht-course.is-underway')&&
+              /captain-cinematic-(mist|current)|captain-painted-lantern/.test(rule.selectorText)){
+              matched++;
+              if(!enabled)rule.selectorText=':not(*)';
+            }else if(rule.cssRules)visit(rule.cssRules);
+          }
+        };
+        for(const sheet of document.styleSheets){
+          let rules;try{rules=sheet.cssRules;}catch{continue;}
+          if(rules)visit(rules);
+        }
+        const display=getComputedStyle(current).display;
+        if(matched!==3||(display==='none')!==enabled)throw Error('Yacht CSS options not distinguishable: '+matched+' '+display);
+        return {matched,display,course:[root.clientWidth,root.clientHeight]};
+      },enabled);
+      const [stats]=await Promise.all([sample(frame,game,5700),input(5)]);
+      const stillActive=await active.isVisible();
+      const assetErrors=[...new Set(assets)];
+      console.log('CAPTAIN_YACHT_ORNAMENTS '+JSON.stringify({trial,enabled,ornament,stats,stillActive,errors,assetErrors}));
+      if(!stillActive||!stats.samples||stats.activeMs<4500||errors.length||assetErrors.length)
+        throw Error('Matched Yacht sample did not complete active gameplay');
+      if(trial<=2)await active.screenshot({path:'artifacts/captain-perf/yacht-ornaments-'+(enabled?'reduced':'control')+'.png',timeout:10000});
+      return;
+    }
     if(diagnostic){
       const useTrace=!mobile&&(diagnostic==='full'||diagnostic==='isolated');
       const hiddenSiblings=['isolated','active-isolated','active-isolated-no-draw'].includes(diagnostic)
@@ -435,7 +469,7 @@ async function run(label,base,game,diagnostic=null,runner=browser,trial=null){
     const result={label,game,device:mobile?'iPhone-sized WebKit':'Desktop Chromium',...stats,diagnostics,stillActive,errors,assetErrors:[...new Set(assets)]};
     console.log('CAPTAIN_BENCHMARK '+JSON.stringify(result));
     results.push(result);
-  }catch(e){const result={label,game,error:String(e),errors,assetErrors:[...new Set(assets)]};if(diagnostic){console.log('CAPTAIN_TUNNEL_TRACE '+JSON.stringify({...result,diagnostic,trial}));process.exitCode=1;}else{console.log('CAPTAIN_BENCHMARK '+JSON.stringify(result));results.push(result);}}
+  }catch(e){const result={label,game,error:String(e),errors,assetErrors:[...new Set(assets)]};if(diagnostic){console.log((diagnostic.startsWith('yacht-ornaments-')?'CAPTAIN_YACHT_ORNAMENTS ':'CAPTAIN_TUNNEL_TRACE ')+JSON.stringify({...result,diagnostic,trial}));process.exitCode=1;}else{console.log('CAPTAIN_BENCHMARK '+JSON.stringify(result));results.push(result);}}
   finally{await cdp?.detach().catch(()=>{});await context.close();}
 }
 async function compareTerrainGrade(browser,base){
@@ -538,6 +572,12 @@ try{
       // Use a clean WebKit process for trusted touch so prior heavy pages
       // cannot contaminate startup or close the touch probe's browser.
       await browser.close().catch(()=>{});
+      let yachtRunner;
+      try{
+        yachtRunner=await webkit.launch({headless:true});
+        for(const [i,probe] of ['reduced','control','control','reduced'].entries())
+          await run('candidate',targets.candidate,'yacht','yacht-ornaments-'+probe,yachtRunner,i+1);
+      }finally{await yachtRunner?.close().catch(()=>{});}
       let pairRunner;
       try{
         pairRunner=await webkit.launch({headless:true});
