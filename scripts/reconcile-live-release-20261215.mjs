@@ -34,7 +34,7 @@ g=g.replace(oldObserver,`    let lastWidth = -1, lastHeight = -1;
 await W(garden,g);
 console.log("ROSIE_HAIKU_LAYOUT observer feedback removed");
 // Local tests only: no real Secret Santa invitations are dispatched.
-const tests=S(process.execPath,["--test","tests/secret-santa-api.test.mjs","tests/secret-santa-boutique.test.mjs","tests/rosie-ai.test.mjs"],{stdio:"inherit"});
+const tests=S(process.execPath,["--test","tests/secret-santa-api.test.mjs","tests/secret-santa-boutique.test.mjs","tests/rosie-ai.test.mjs"],{stdio:"inherit",env:{PATH:process.env.PATH||"",HOME:process.env.HOME||"/tmp",NODE_ENV:"test"}});
 if(tests.status!==0)throw Error("Integrated API/feature tests failed");
 if(process.env.VENICE_API_KEY){
   const {generateRosieAnswer}=await import(process.cwd()+"/api/_lib/rosieGeneration.js");
