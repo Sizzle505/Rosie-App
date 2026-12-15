@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { db } from "./core.js";
-import { mailConfigured, mailSender, privateGuestUrl, composeSecretSantaMail, sendGmailBatch } from "./secretSantaMail.js";
+import { mailConfigured, mailSender, privateGuestUrl, composeSecretSantaMail, sendSantaBatch, mailProvider } from "./secretSantaMail.js";
 
 const TABLE = "rosie_santa_notifications";
 const FIELDS = "exchange_id,guest_id,kind,recipient_email,status,claimed_at,claim_token,attempts,sent_at,updated_at";
@@ -9,8 +9,8 @@ const idFilter = (exchangeId, guestId, kind) =>
 const isRecent = date => date && Date.now() - new Date(date).getTime() < 5 * 60 * 1000;
 const safeError = err => {
   const message = String(err?.message || "");
-  const match = /Gmail SMTP rejected the operation \((\d{3})\)/.exec(message);
-  return match ? "SMTP " + match[1] : "SMTP delivery failed";
+  const match = /(Gmail SMTP|Resend API) rejected the operation \((\d{3})\)/.exec(message);
+  return match ? match[1] + " " + match[2] : "Email submission failed";
 };
 
 export async function mailOverview(row) {
@@ -23,7 +23,7 @@ export async function mailOverview(row) {
       email: record.recipient_email
     };
   }
-  return { configured: mailConfigured(), sender: mailSender(), delivery };
+  return { configured: mailConfigured(), sender: mailSender(), provider: mailProvider(), delivery };
 }
 
 async function reserve(row, guest, kind, force, brand) {
@@ -78,7 +78,7 @@ async function finish(entry, ok, error) {
 
 export async function deliverNotifications(row, kind, { guestIds = null, force = false, brand = "rosie" } = {}) {
   const guests = row.participants.filter(p => (!guestIds || guestIds.includes(p.id)) && p.email);
-  const summary = { configured: mailConfigured(), sender: mailSender(), eligible: guests.length,
+  const summary = { configured: mailConfigured(), sender: mailSender(), provider: mailProvider(), eligible: guests.length,
     attempted: 0, sent: 0, failed: 0, skipped: 0 };
   if (!summary.configured || !guests.length) return summary;
   const claimed = [];
@@ -96,7 +96,7 @@ export async function deliverNotifications(row, kind, { guestIds = null, force =
   summary.attempted = claimed.length;
   const finished = new Set();
   try {
-    await sendGmailBatch(claimed, async (entry, ok, error) => {
+    await sendSantaBatch(claimed, async (entry, ok, error) => {
       finished.add(entry.claim);
       if (ok) summary.sent++;
       else summary.failed++;
@@ -104,7 +104,7 @@ export async function deliverNotifications(row, kind, { guestIds = null, force =
       catch (err) { console.error("Rosie could not record Secret Santa mail status", safeError(err)); }
     });
   } catch (error) {
-    console.error("Rosie Gmail batch failed", safeError(error));
+    console.error("Rosie email batch failed", safeError(error));
   }
   for (const entry of claimed) {
     if (finished.has(entry.claim)) continue;

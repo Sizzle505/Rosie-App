@@ -297,3 +297,13 @@ test("choose a verified 5-7-5 haiku from several creative candidates without an 
     globalThis.fetch = oldFetch;
   }
 });
+
+
+test("curly and straight contractions use the same pronunciation", () => {
+  for (const word of ["don't", "can't", "it's"]) {
+    const straight = pronunciationOptions(word);
+    const curly = pronunciationOptions(word.replace("'", "’"));
+    assert.equal(straight.known, true);
+    assert.deepEqual(curly, straight);
+  }
+});

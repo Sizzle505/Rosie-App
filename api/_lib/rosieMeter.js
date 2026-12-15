@@ -18,7 +18,7 @@ function heuristicSyllables(word) {
 }
 
 export function pronunciationOptions(token) {
-  const word = String(token).toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, "");
+  const word = String(token).toLowerCase().replace(/’/g, "\u0027").replace(/^[^a-z]+|[^a-z]+$/g, "");
   if (!word) return { word: "", counts: [], known: true };
   if (OVERRIDES[word]) return { word, counts: OVERRIDES[word], known: true };
   const keys = [word, ...Array.from({ length: 6 }, (_, i) => word + "(" + (i + 1) + ")")];

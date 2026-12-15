@@ -1,0 +1,7 @@
+# Secret Santa gift boutique and transactional email rollout
+- No schema migration: use the existing budget (text) and exchange_date columns.
+- New exchanges may specify a USD gift cap and exchange date. Draft hosts can edit them. Existing exchanges without settings still work.
+- Curated product pages have reference prices, not live quotes. External shopping search is not a guaranteed price filter. No affiliate or paid shopping service, no checkout, and no guest info is sent to the shopping provider by this code. Wishlist ranking runs in-browser.
+- Resend is opt-in via production RESEND_API_KEY and ROSIE_RESEND_FROM (verified sender address). Set both in Vercel, not GitHub; verify sending domain SPF/DKIM and publish DMARC, disable open/click tracking (private link is a bearer credential). A Gmail fallback is selected ONLY when Resend is not configured, not when Resend fails; optionally set ROSIE_SANTA_COMPACT_EMAIL=1 to reduce Gmail content. Provider accepted is not delivery confirmation. Webhooks and bounce tracking remain future work.
+- Domain and Resend account not provisioned. Before enabling, test delivery to Gmail and Outlook, inspect Authentication-Results and verify private links from both RosieVerse and TeddyVerse. Keep the existing rich email renderer for fallback.
+- Branch based on GitHub main; production frontend source hash differs, so reconcile its newer source before production promotion.

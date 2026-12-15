@@ -326,3 +326,19 @@ test.after(() => {
   process.env.SUPABASE_URL = savedUrl;
   process.env.SUPABASE_SECRET_KEY = savedKey;
 });
+
+test("exchange budget and date remain visible to guests without exposing assignments", async () => {
+  const made = await invoke("create", { title: "Budgeted draw", names: ["A","B","C"], budget: "50", exchangeDate: "2026-12-24" });
+  assert.equal(made.status, 201);
+  assert.equal(made.body.exchange.budget, "$50");
+  const creds = { exchangeId: made.body.exchange.id, hostToken: made.body.hostToken };
+  const update = await invoke("settings", { ...creds, budget: "25", exchangeDate: "2026-12-25" });
+  assert.equal(update.status, 200);
+  const invite = made.body.invitations[0];
+  const guest = await invoke("guest", { exchangeId: creds.exchangeId, guestId: invite.id, guestToken: invite.token });
+  assert.equal(guest.body.exchange.budget, "$25");
+  assert.equal(guest.body.exchange.exchangeDate, "2026-12-25");
+  assert.equal(Object.hasOwn(guest.body.exchange, "assignments"), false);
+  const bad = await invoke("settings", { ...creds, budget: "-1" });
+  assert.equal(bad.status, 400);
+});
