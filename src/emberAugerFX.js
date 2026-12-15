@@ -41,6 +41,7 @@ const AUGER_ALPHA = [
   [12,11,338,256,20,28], [13,11,335,256,20,28],
 ];
 const augerAtlases = new WeakMap();
+const augerFrames = new WeakMap();
 const elapsedFrame = (seconds,fps,count) =>
   Math.floor(Math.max(0,Number.isFinite(seconds)?seconds:0)*fps+1e-7)%count;
 
@@ -77,6 +78,17 @@ export function prepareAugerAtlas(image) {
       (AUGER_Y[row]+t)*scaleY,(r-l)*scaleX,(b-t)*scaleY,
       col*360+dx,row*300+dy,r-l,b-t);
   });
+  // Keep the registered master for API compatibility, but render individual
+  // pre-scaled cells to avoid sampling a large software atlas under rotation.
+  const frames=Array.from({length:16},(_,i)=>{
+    const cell=document.createElement("canvas");cell.width=240;cell.height=220;
+    const cc=cell.getContext("2d");
+    const f=augerFrameRect(i);
+    if(!cc)return null;
+    cc.drawImage(canvas,f.sx,f.sy,f.sw,f.sh,0,0,240,220);
+    return cell;
+  });
+  augerFrames.set(image,frames);
   augerAtlases.set(image,canvas);
   return canvas;
 }
@@ -91,7 +103,9 @@ export function paintOriginalAuger(c,s,assets) {
   const {augerX,augerY,augerW,augerH}=DRILL_REGISTRATION;
   // Alpha art starts inside the original socket and terminates at the
   // collision / excavation tip. No additional fake collar is drawn.
-  c.drawImage(atlas,frame.sx,frame.sy,frame.sw,frame.sh,
+  const cell=augerFrames.get(assets.auger)?.[augerFrameIndex(s.time,s.boostTime>0)];
+  if(cell)c.drawImage(cell,augerX,augerY,augerW,augerH);
+  else c.drawImage(atlas,frame.sx,frame.sy,frame.sw,frame.sh,
     augerX,augerY,augerW,augerH);
   return true;
 }

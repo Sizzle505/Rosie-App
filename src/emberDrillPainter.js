@@ -9,7 +9,7 @@ import { paintBreakables } from "./emberBreakablePainter.js";
 import {paintCrystalShutters} from "./emberCrystalShuttersPainter.js";
 import {paintExpeditionHazards} from "./emberExpeditionHazardPainter.js";
 import {paintExpeditionBoss} from "./emberExpeditionBossPainter.js";
-import {drawExpansionFrame,EMBER_BATCH_D_ATLASES,EMBER_BATCH_D_GATES,batchDFrameAt} from "./emberExpansionCatalog.js";
+import {atlasFrameRect,drawExpansionFrame,EMBER_BATCH_D_ATLASES,EMBER_BATCH_D_GATES,batchDFrameAt} from "./emberExpansionCatalog.js";
 
 const TWO_PI = Math.PI * 2;
 
@@ -17,6 +17,27 @@ const artReady = i => Boolean(i && i.complete && i.naturalWidth>0);
 function drawImageTrim(c,img,x,y,w,h,alpha=1){
   if(!artReady(img))return false;
   c.save();c.globalAlpha=alpha;c.drawImage(img,x,y,w,h);c.restore();return true;
+}
+
+// Cache the approved hull's visible crop at a bounded raster size. The
+// vehicle previously clipped and resampled its full source image under a
+// rotating transform each frame, even though the crop never changes.
+const hullCache=new WeakMap();
+function drawCroppedHull(c,img,alpha){
+  if(!artReady(img))return;
+  if(typeof document==="undefined"||!c.canvas?.classList?.contains("ember-canvas")){
+    c.save();c.beginPath();c.rect(-168,-125,236,252);c.clip();
+    drawImageTrim(c,img,-168,-125,336,252,alpha);c.restore();return;
+  }
+  let cropped=hullCache.get(img);
+  if(!cropped){
+    cropped=document.createElement("canvas");cropped.width=472;cropped.height=504;
+    const ctx=cropped.getContext("2d");
+    if(!ctx){drawImageTrim(c,img,-168,-125,336,252,alpha);return;}
+    ctx.drawImage(img,0,0,img.naturalWidth*236/336,img.naturalHeight,0,0,472,504);
+    hullCache.set(img,cropped);
+  }
+  c.save();c.globalAlpha=alpha;c.drawImage(cropped,-168,-125,236,252);c.restore();
 }
 
 function noise(n) { const x = Math.sin(n * 137.13 + 6.71) * 43758.5453; return x - Math.floor(x); }
@@ -73,16 +94,90 @@ function drawLantern(c,x,y,scale=1) {
   c.strokeStyle="#7c4827";c.lineWidth=2;c.beginPath();c.moveTo(0,-15);c.lineTo(0,15);c.moveTo(-11,0);c.lineTo(11,0);c.stroke();
   c.restore();
 }
-// Pan inside each original painted panorama. Never repeat a full illustration
-// edge-to-edge: the previous renderer exposed ugly rectangular image seams.
+// Cache the original plate at the active canvas's pixel budget. Keep enough
+// source pixels for both axes (including the visible horizontal crop), and
+// keep the original pan/crossfade math. Small preview canvases use the old path.
+const panoramaCaches=new WeakMap();
+const MAX_PANORAMA_CACHE_PIXELS=3000000;
+// Keep frequently reused particle cells ready at the active canvas pixel
+// density. The original atlas cell, opacity, and destination remain unchanged.
+const particleCellCaches=new WeakMap();
+const MAX_PARTICLE_CELL_PIXELS=2200000;
+function drawParticleCell(c,img,sx,sy,sw,sh,x,y,w,h){
+  const target=c.canvas;
+  const direct=()=>c.drawImage(img,sx,sy,sw,sh,x,y,w,h);
+  if(typeof document==="undefined"||!target?.classList?.contains("ember-canvas")||
+      !target.width||!target.height||!(w>0&&h>0&&sw>0&&sh>0)||sx<0||sy<0||
+      sx+sw>img.naturalWidth||sy+sh>img.naturalHeight){direct();return;}
+  const cw=Math.max(1,Math.ceil(Math.min(sw,target.width*w/W)));
+  const ch=Math.max(1,Math.ceil(Math.min(sh,target.height*h/H)));
+  const pixels=cw*ch;
+  if(pixels>MAX_PARTICLE_CELL_PIXELS/4){direct();return;}
+  let cache=particleCellCaches.get(target);
+  if(!cache){cache={ids:new WeakMap(),index:0,pixels:0,cells:new Map()};particleCellCaches.set(target,cache);}
+  let id=cache.ids.get(img);
+  if(id===undefined){id=++cache.index;cache.ids.set(img,id);}
+  const key=[id,sx,sy,sw,sh,cw,ch].join(":");
+  let cell=cache.cells.get(key);
+  if(cell){cache.cells.delete(key);cache.cells.set(key,cell);}
+  else{
+    const raster=document.createElement("canvas");
+    raster.width=cw;raster.height=ch;
+    const rc=raster.getContext("2d");
+    if(!rc){direct();return;}
+    rc.imageSmoothingEnabled=c.imageSmoothingEnabled;
+    rc.imageSmoothingQuality=c.imageSmoothingQuality;
+    rc.drawImage(img,sx,sy,sw,sh,0,0,cw,ch);
+    while(cache.pixels+pixels>MAX_PARTICLE_CELL_PIXELS&&cache.cells.size){
+      const oldest=cache.cells.keys().next().value;
+      cache.pixels-=cache.cells.get(oldest).pixels;
+      cache.cells.delete(oldest);
+    }
+    cell={raster,pixels};cache.pixels+=pixels;cache.cells.set(key,cell);
+  }
+  c.drawImage(cell.raster,x,y,w,h);
+}
+
+function preparedPanorama(c,img,sw){
+  const target=c.canvas;
+  if(typeof document==="undefined"||!target?.classList?.contains("ember-canvas")||
+    !target.width||!target.height||!img.naturalHeight)return null;
+  const iw=img.naturalWidth,ih=img.naturalHeight;
+  const neededHeight=Math.max(target.height,target.width*ih/sw);
+  const height=Math.min(ih,Math.ceil(neededHeight/64)*64);
+  const width=Math.ceil(iw*height/ih);
+  if(height>=ih*.80||width*height>MAX_PANORAMA_CACHE_PIXELS)return null;
+  let cache=panoramaCaches.get(target);
+  if(!cache){cache=new Map();panoramaCaches.set(target,cache);}
+  const prior=cache.get(img);
+  if(prior?.height===height){
+    cache.delete(img);cache.set(img,prior);
+    return prior;
+  }
+  const raster=document.createElement("canvas");
+  raster.width=width;raster.height=height;
+  const ctx=raster.getContext("2d");
+  if(!ctx)return null;
+  ctx.imageSmoothingEnabled=true;
+  ctx.imageSmoothingQuality="high";
+  ctx.drawImage(img,0,0,width,height);
+  const item={raster,height,scaleX:width/iw};
+  cache.delete(img);cache.set(img,item);
+  // A crossfade needs two plates. Bound retained allocations when moving worlds.
+  while(cache.size>2)cache.delete(cache.keys().next().value);
+  return item;
+}
+// Pan within each painting; never tile an illustration edge to edge.
 function panorama(c,img,progress,opacity=1){
   if(!artReady(img))return false;
   const sw=Math.min(img.naturalWidth,img.naturalHeight*W/H);
   const free=Math.max(0,img.naturalWidth-sw);
   const t=clamp(progress,0,1);
   const sx=free*(.04+.92*(t*t*(3-2*t)));
+  const prepared=preparedPanorama(c,img,sw);
   c.save();c.globalAlpha=opacity;
-  c.drawImage(img,sx,0,sw,img.naturalHeight,0,0,W,H);
+  if(prepared)c.drawImage(prepared.raster,sx*prepared.scaleX,0,sw*prepared.scaleX,prepared.height,0,0,W,H);
+  else c.drawImage(img,sx,0,sw,img.naturalHeight,0,0,W,H);
   c.restore();
   return true;
 }
@@ -158,7 +253,7 @@ function scenicFeatures(c,s,assets){
     }
   }
 }
-function scenery(c,s,assets={}) {
+function scenery(c,s,assets={},lap=()=>{}) {
   c.fillStyle="#23151d";c.fillRect(0,0,W,H);
   // A selected world uses its own scene progression on its own clock;
   // Classic uses the continuous cave timeline. Either way the run is
@@ -178,12 +273,18 @@ function scenery(c,s,assets={}) {
     const prev=scenes[current-1];
     const fade=clamp((sceneTime-scene.at)/SCENE_CROSSFADE_SECONDS,0,1);
     const eased=fade*fade*(3-2*fade);
-    panorama(c,assets[prev.key]||assets.scenicBarkroot,1,1);
-    panorama(c,assets[scene.key]||assets.scenicBarkroot,local,eased);
+    // The previous panorama is completely obscured after the crossfade.
+    // Avoid resampling and compositing a second full-screen image for the
+    // remainder of every scene. Keep it if the incoming art is not decoded.
+    const incoming=assets[scene.key]||assets.scenicBarkroot;
+    if(eased<1||!artReady(incoming))panorama(c,assets[prev.key]||assets.scenicBarkroot,1,1);
+    panorama(c,incoming,local,eased);
   }else{
     panorama(c,assets[scene.key]||assets.scenicBarkroot,local,1);
   }
+  lap('sceneryPanorama');
   paintNewBackgroundParallax(c,s,assets,W,H);
+  lap('sceneryParallax');
   // Keep architecture and crystals legible inside the playable corridor.
   const tint=c.createLinearGradient(0,0,0,H);
   tint.addColorStop(0,"rgba(17,10,18,.13)");
@@ -453,11 +554,8 @@ function vehicle(c,s,portrait,assets={},horizontalCorrection=1) {
     // collar remains, but any pre-painted cone to its right is masked out,
     // preventing two overlapping drill noses during the registered spin.
     // This mask affects only vehicle-local x>68, not Rosie or her machinery.
-    c.save();
-    c.beginPath();c.rect(-168,-125,236,252);c.clip();
-    if(artReady(neutral))drawImageTrim(c,neutral,-168,-125,336,252,artReady(directed)?1-turnMix:1);
-    if(artReady(directed)&&turnMix>.001)drawImageTrim(c,directed,-168,-125,336,252,turnMix);
-    c.restore();
+    if(artReady(neutral))drawCroppedHull(c,neutral,artReady(directed)?1-turnMix:1);
+    if(artReady(directed)&&turnMix>.001)drawCroppedHull(c,directed,turnMix);
     // 16 actual original paintings, same transform as hull at every pitch.
     paintOriginalAuger(c,s,assets);
     paintTurboTip(c,s,assets);
@@ -518,21 +616,30 @@ function vehicle(c,s,portrait,assets={},horizontalCorrection=1) {
   c.restore();
 }
 export function paintDrill(c,s,portrait,particles=[],assets={},horizontalCorrection=1) {
-  c.clearRect(0,0,W,H);
-  // During a boss the arena is the scenic base; otherwise the route scenery.
-  if(s.boss)paintBossArena(c,s,assets);
-  else scenery(c,s,assets);
+  const profile=typeof window!=="undefined"?window.__captainTunnelProfile:null;
+  let stamp=profile?performance.now():0;
+  const lap=profile?(name)=>{const now=performance.now();const v=profile[name]||(profile[name]={calls:0,ms:0,max:0});const elapsed=now-stamp;v.calls++;v.ms+=elapsed;v.max=Math.max(v.max,elapsed);stamp=now;}:()=>{};
+  // Route scenery begins by overwriting the entire surface with an opaque
+  // fill. Avoid clearing the same pixels first; the translucent boss intro
+  // and its unloaded-art fallback still need a transparent clear.
+  if(s.boss){c.clearRect(0,0,W,H);paintBossArena(c,s,assets);}
+  else scenery(c,s,assets,lap);
+  lap("sceneryDetails");
   wallDepth(c,s);
+  lap("wallDepth");
   // Establish the continuous wall first. The sculptural obstacle pass must be
   // last within terrain painting; the old ordering drew a ribbon over every
   // transition core and left the course looking obstacle-free.
   // Ribbons and sculptural route scenery are suppressed during a boss: the
   // arena is the scenery there, and they would double its walls.
   if(!s.boss){
-    if (!paintTunnelRibbons(c,s,assets)) paintNaturalTunnel(c,s,assets);
+    if (!paintTunnelRibbons(c,s,assets)) {paintNaturalTunnel(c,s,assets);lap("naturalTerrain");}
+    else lap("ribbonTerrain");
     paintSculpturalTunnel(c,s,assets);
+    lap("sculpturalTerrain");
   }
   paintGates(c,s,assets);
+  lap("gates");
   // Boss combat freezes and disables the normal tunnel's objects. Do not
   // leave collectible gems or dangerous-looking inactive obstacles floating
   // in front of the guardian and misleading the player.
@@ -543,12 +650,17 @@ export function paintDrill(c,s,portrait,particles=[],assets={},horizontalCorrect
     for(const o of s.objects) if(o.x>=s.scroll-100&&o.x<s.scroll+W+100 && o.kind!=="rock"&&o.kind!=="spike")pickup(c,o,s,assets);
     for(const o of s.objects) if(o.x>=s.scroll-100&&o.x<s.scroll+W+100 && (o.kind==="rock"||o.kind==="spike"))hazard(c,o,s,assets);
   }
+  lap("objects");
   paintTurboWorldStreaks(c,s,W,H);
   paintExpeditionBoss(c,s,W,H,assets);
   paintBossRewards(c,s,assets);
+  lap("bossEffects");
   paintExcavationUnderlay(c,s);
+  lap("excavationUnderlay");
   vehicle(c,s,portrait,assets,horizontalCorrection);
+  lap("vehicle");
   paintExcavationTip(c,s);
+  lap("excavationTip");
   // Round 10b: as she enters the exit gate, the opening's darkness
   // swallows the drill — a soft dark radial at the gate mouth, drawn
   // over the vehicle and growing with enterProgress, on top of the
@@ -562,6 +674,7 @@ export function paintDrill(c,s,portrait,particles=[],assets={},horizontalCorrect
     c.fillStyle=g;c.beginPath();c.arc(gx,gy,125,0,TWO_PI);c.fill();
     c.restore();
   }
+  lap('exitOverlay');
   for(const p of particles){
     c.save();c.globalAlpha=Math.max(0,p.life/p.max);
     if(p.type?.startsWith("fx-")){
@@ -573,7 +686,11 @@ export function paintDrill(c,s,portrait,particles=[],assets={},horizontalCorrect
       if(meta&&artReady(fxImg)){
         const frame=batchDFrameAt(fxId,(1-p.life/p.max)*p.max*1000);
         const size=meta.displaySize;
-        drawExpansionFrame(c,fxImg,fxId,frame,p.x-size/2,p.y-size/2,size,size);
+        if(Number.isFinite(size)&&size>0){
+          const {sx,sy,sw,sh}=atlasFrameRect(fxId,frame);
+          if(sx+sw<=fxImg.naturalWidth&&sy+sh<=fxImg.naturalHeight)
+            drawParticleCell(c,fxImg,sx,sy,sw,sh,p.x-size/2,p.y-size/2,size,size);
+        }
       }else{
         circle(c,p.x,p.y,p.r,p.color);
       }
@@ -584,19 +701,22 @@ export function paintDrill(c,s,portrait,particles=[],assets={},horizontalCorrect
       const frame=Math.min(count-1,Math.floor(fraction*count));
       const fw=src.naturalWidth/5,fh=src.naturalHeight/2;
       const x=frame%5,y=Math.floor(frame/5);
-      c.drawImage(src,x*fw,y*fh,fw,fh,p.x-79,p.y-72,158,144);
+      drawParticleCell(c,src,x*fw,y*fh,fw,fh,p.x-79,p.y-72,158,144);
     } else if((p.type==="break-v2"||p.type==="crack-v2"||p.type==="rock-burst"||p.type==="hit-burst")&&artReady(assets.rockburst)){
       drawImageTrim(c,assets.rockburst,p.x-77,p.y-57,154,114,Math.min(1,p.life/p.max));
     } else if(p.type==="cache-burst"&&artReady(assets.cacheBurst)){
       const frame=Math.min(7,Math.floor((1-p.life/p.max)*8)), fw=assets.cacheBurst.naturalWidth/4,fh=assets.cacheBurst.naturalHeight/2;
-      c.drawImage(assets.cacheBurst,(frame%4)*fw,Math.floor(frame/4)*fh,fw,fh,p.x-80,p.y-80,160,160);
+      drawParticleCell(c,assets.cacheBurst,(frame%4)*fw,Math.floor(frame/4)*fh,fw,fh,p.x-80,p.y-80,160,160);
     } else circle(c,p.x,p.y,p.r,p.color);
     c.restore();
   }
+  lap('particleDraw');
   if(s.shock>0){
     c.fillStyle="rgba(246,67,38,"+(s.shock*.36)+")";c.fillRect(0,0,W,H);
   }
+  lap('shockOverlay');
   const shade=c.createLinearGradient(0,0,W,0);
   shade.addColorStop(0,"rgba(9,9,17,.21)");shade.addColorStop(.35,"rgba(9,9,17,0)");shade.addColorStop(1,"rgba(9,9,17,.16)");
   c.fillStyle=shade;c.fillRect(0,0,W,H);
+  lap("finalShade");
 }

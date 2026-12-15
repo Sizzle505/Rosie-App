@@ -612,6 +612,25 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
     document.addEventListener("keyup",onKeys);
     window.addEventListener("blur",onBlur);
     let raf=0,last=0,lastIdleDraw=0,alive=true;
+    let cachedCanvas=null,cachedContext=null,aspectCorrection=1;
+    // Start at normal quality; adapt backing pixels only after sustained active-frame pressure.
+    // CSS dimensions and logical coordinates remain unchanged.
+    const qualityLevels=[1,.85,.70,.55,.45];
+    let qualityIndex=0,qualitySince=0,qualityFrames=0,qualityLast=0,fastWindows=0;
+    const adaptQuality=(ts)=>{
+      if(modeRef.current!=="running"){qualitySince=0;qualityLast=0;qualityFrames=0;fastWindows=0;return;}
+      if(!qualityLast||ts-qualityLast>1000){qualitySince=ts;qualityFrames=0;qualityLast=ts;return;}
+      qualityLast=ts;qualityFrames++;
+      const elapsed=ts-qualitySince;
+      if(elapsed<1800)return;
+      const fps=qualityFrames*1000/elapsed;
+      let next=qualityIndex;
+      if(fps<48){next=Math.min(qualityLevels.length-1,qualityIndex+1);fastWindows=0;}
+      else if(fps>=58){if(++fastWindows>=6){next=Math.max(0,qualityIndex-1);fastWindows=0;}}
+      else fastWindows=0;
+      qualitySince=ts;qualityFrames=0;
+      if(next!==qualityIndex){qualityIndex=next;scheduleResize();}
+    };
     const render=(ts)=>{
       if(!alive)return;
       // Defense in depth (tidy round): a throw anywhere in a frame must
@@ -619,14 +638,24 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
       // painter TypeError skipping the only rAF reschedule. The finally
       // below is the loop's single reschedule point; the error itself
       // still propagates so it stays visible in the console.
+      const profile=window.__captainTunnelProfile;
+      const started=profile?performance.now():0;
+      let stamp=started;
+      const lap=profile?(name)=>{const now=performance.now();const v=profile[name]||(profile[name]={calls:0,ms:0,max:0});const elapsed=now-stamp;v.calls++;v.ms+=elapsed;v.max=Math.max(v.max,elapsed);stamp=now;}:()=>{};
       try{
       const delta=last?Math.min((ts-last)/1000,.20):0;last=ts;
       if(!onscreen.current||document.hidden)return;
+      // IntersectionObserver also reports geometrically visible, hidden cabinets.
+      // Do not paint a hidden preview while another game owns fullscreen.
+      const activeCabinet=document.querySelector('.captain-fullscreen-frame.is-expanded');
+      if(activeCabinet&&!activeCabinet.contains(canvas.current))return;
       // Pause screens do not need full-speed redraw. On low-frame-rate iPads
       // the simulation uses 45ms substeps to preserve collision/warning order,
       // but may advance up to 200ms of real time per actual rendered frame.
       if(modeRef.current!=="running"&&ts-lastIdleDraw<65)return;
       lastIdleDraw=ts;
+      adaptQuality(ts);
+      lap('loopVisibility');
       const s=frame.current;
       if(modeRef.current==="running"&&!document.hidden){
         const events=[];
@@ -635,6 +664,13 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
         for(let i=0;i<steps&&s.running;i++){
           updateRun(s,delta/steps,pressed.current.up||gamepadPitch.current<0,pressed.current.down||gamepadPitch.current>0);
           events.push(...s.events);
+        }
+        const steerProbe=window.__captainTunnelSteerProbe;
+        if(steerProbe){
+          steerProbe.pitch=s.pitch;steerProbe.y=s.y;
+          steerProbe.up=pressed.current.up;steerProbe.down=pressed.current.down;
+          steerProbe.gameTime=s.time;steerProbe.hull=s.hull;steerProbe.result=s.result;
+          steerProbe.stageIndex=s.stageIndex;steerProbe.running=s.running;
         }
         if(!hadBoss&&s.boss&&!s.ended){
           window.dispatchEvent(new CustomEvent("rosieverse:music:scene",{
@@ -859,6 +895,7 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
           resetHold();
         }
       }
+      lap('simulationAndEvents');
       particles.current=particles.current.filter(p=>p.life>0);
       for(const p of particles.current) {
         p.x+=p.vx*delta;p.y+=p.vy*delta;
@@ -867,39 +904,50 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
         if(!p.type?.startsWith("fx-"))p.vy+=110*delta;
         p.life-=delta;
       }
+      lap('particleUpdate');
       const el=canvas.current;
       if(el){
-        const context=el.getContext("2d");
+        if(cachedCanvas!==el){cachedCanvas=el;cachedContext=el.getContext("2d");}
+        const context=cachedContext;
         if(context){
           context.setTransform(el.width/DRILL_WIDTH,0,0,el.height/DRILL_HEIGHT,0,0);
           // The stage uses different aspect ratios on desktop and phones. Correct the
           // vehicle's horizontal scale without changing gameplay or stretching the art.
-          const rect=el.getBoundingClientRect();
-          const correction=Math.max(.50,Math.min(1.70,
-            (rect.height/DRILL_HEIGHT)/Math.max(.001,rect.width/DRILL_WIDTH)));
-          paintDrill(context,s,portrait.current,particles.current,artRef.current,correction);
+          paintDrill(context,s,portrait.current,particles.current,artRef.current,aspectCorrection);
+          lap('totalPaint');
+          if(modeRef.current==="running")window.RosieCaptainPerf?.mark("Tunnel Drill",ts,1000/60);
         }
       }
       }finally{
+        if(profile){const elapsed=performance.now()-started;const v=profile.totalCallback||(profile.totalCallback={calls:0,ms:0,max:0});v.calls++;v.ms+=elapsed;v.max=Math.max(v.max,elapsed);}
         if(alive)raf=requestAnimationFrame(render);
       }
     };
     const resize=()=>{
       const el=canvas.current;if(!el)return;
       const rect=el.getBoundingClientRect();
+      if(rect.width>0&&rect.height>0)aspectCorrection=Math.max(.50,Math.min(1.70,
+        (rect.height/DRILL_HEIGHT)/Math.max(.001,rect.width/DRILL_WIDTH)));
       // A 2.6MP retina canvas at tablet dimensions can starve RAF on WebKit.
       // Cap backing pixels without resizing the visible playfield or hitboxes.
       const area=Math.max(1,rect.width*rect.height);
-      const dpr=Math.min(window.devicePixelRatio||1,2,Math.sqrt(1250000/area));
+      const dpr=Math.min(window.devicePixelRatio||1,2,Math.sqrt(1250000/area))*qualityLevels[qualityIndex];
       const width=Math.max(1,Math.round(rect.width*dpr));
       const height=Math.max(1,Math.round(rect.height*dpr));
       if(el.width!==width)el.width=width;
       if(el.height!==height)el.height=height;
     };
-    const obs=new ResizeObserver(resize);
+    // Never mutate canvas backing dimensions inside a ResizeObserver delivery.
+    // Coalesce resize notifications into one separate animation frame.
+    let resizeFrame=0;
+    const scheduleResize=()=>{
+      if(resizeFrame||!alive)return;
+      resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;if(alive)resize();});
+    };
+    const obs=new ResizeObserver(scheduleResize);
     if(canvas.current)obs.observe(canvas.current);
     resize();raf=requestAnimationFrame(render);
-    return ()=>{alive=false;cancelAnimationFrame(raf);obs.disconnect();observer.disconnect();
+    return ()=>{alive=false;cancelAnimationFrame(raf);cancelAnimationFrame(resizeFrame);obs.disconnect();observer.disconnect();
       window.clearTimeout(bossVictoryTimer.current);
       document.removeEventListener("keydown",onKeys);document.removeEventListener("keyup",onKeys);
       window.removeEventListener("blur",onBlur);sound.current?.close?.();
