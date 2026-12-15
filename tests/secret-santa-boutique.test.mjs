@@ -1,0 +1,3 @@
+import test from "node:test";import assert from "node:assert/strict";import {selectGifts,giftLimit} from "../src/rosieGiftCatalog.js";
+test("curated gift budget and category filters respect the exchange limit",()=>{assert.equal(giftLimit("$25"),25);assert.ok(selectGifts({budget:"$25"}).every(g=>g.price<=25));assert.equal(selectGifts({budget:"$25",min:50}).length,0);assert.ok(selectGifts({category:"Games"}).every(g=>g.category==="Games"));});
+test("recipient wishlist ranking is local and puts relevant gifts first",()=>{assert.equal(selectGifts({wishes:[{title:"orchid plants"}]})[0].title,"LEGO Mini Orchid");});

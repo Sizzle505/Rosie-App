@@ -1,0 +1,19 @@
+name: Rosie recovery unit tests
+on:
+  push:
+    branches: ['fix/rosie-release-reconciliation-20261215']
+permissions:
+  contents: read
+jobs:
+  mocked-regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: node --test tests/rosie-ai.test.mjs tests/secret-santa-api.test.mjs tests/secret-santa-boutique.test.mjs tests/haikuGarden.test.mjs

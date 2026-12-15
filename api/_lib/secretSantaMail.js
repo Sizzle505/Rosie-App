@@ -35,11 +35,17 @@ const BRANDS = {
 export function santaBrand(value) { return value === "teddy" ? "teddy" : "rosie"; }
 function brandOf(value) { return BRANDS[santaBrand(value)]; }
 
+export function mailProvider() {
+  const from = process.env.ROSIE_RESEND_FROM || "";
+  if (process.env.RESEND_API_KEY && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(from)) return "resend";
+  return "gmail";
+}
 export function mailConfigured() {
+  if (mailProvider() === "resend") return true;
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(process.env.ROSIE_GMAIL_ADDRESS || "") &&
     Boolean((process.env.ROSIE_GMAIL_APP_PASSWORD || "").replace(/\s/g, ""));
 }
-export function mailSender() { return process.env.ROSIE_GMAIL_ADDRESS || FROM; }
+export function mailSender() { return mailProvider() === "resend" ? process.env.ROSIE_RESEND_FROM : process.env.ROSIE_GMAIL_ADDRESS || FROM; }
 export function privateGuestUrl(exchangeId, guestId, token, brand) {
   return brandOf(brand).origin + "/#randomizers?guest=" + exchangeId + "." + guestId + "." + token;
 }
@@ -183,7 +189,12 @@ export function renderSecretSantaEmail({ exchange, guest, kind, url, brand }) {
 }
 export function composeSecretSantaMail({ exchange, guest, kind, url, brand }) {
   const B = brandOf(brand);
-  const { subject, text, html } = renderSecretSantaEmail({ exchange, guest, kind, url, brand });
+  const rich = renderSecretSantaEmail({ exchange, guest, kind, url, brand });
+  const compact = mailProvider() === "resend" || process.env.ROSIE_SANTA_COMPACT_EMAIL === "1";
+  const subject = compact ? (kind === "registration" ? "Your Secret Santa invitation" : "Your Secret Santa assignment is ready") : rich.subject;
+  const details = [exchange.budget ? "Gift limit: " + exchange.budget : "", exchange.exchange_date ? "Exchange date: " + exchange.exchange_date : ""].filter(Boolean);
+  const text = compact ? ["Hi " + guest.name + ",", kind === "registration" ? "You've joined " + exchange.title + "." : "Names have been drawn for " + exchange.title + ".", ...details, "Open your private envelope and wishlist:", url, "Keep this link private. If you didn't join this exchange, disregard this message.", B.fromName].join("\n\n") : rich.text;
+  const html = compact ? "<!doctype html><html lang=\"en\"><body><p>" + safeHtml("Hi " + guest.name + ",") + "</p><p>" + safeHtml(kind === "registration" ? "You've joined " + exchange.title + "." : "Names have been drawn for " + exchange.title + ".") + "</p>" + details.map(line => "<p>" + safeHtml(line) + "</p>").join("") + '<p><a href="' + safeHtml(url) + '">Open your private envelope and wishlist</a></p><p>Keep this link private. If you did not join this exchange, disregard this message.</p><p>' + safeHtml(B.fromName) + "</p></body></html>" : rich.html;
   const boundary = santaBrand(brand) + "_" + randomBytes(12).toString("hex");
   const sender = mailSender();
   const message = [
@@ -209,7 +220,7 @@ export function composeSecretSantaMail({ exchange, guest, kind, url, brand }) {
     "--" + boundary + "--",
     ""
   ].join("\r\n");
-  return { to: guest.email, subject, message };
+  return { to: guest.email, subject, message, text, html, fromName: B.fromName };
 }
 
 function smtpSocket() {
@@ -304,4 +315,28 @@ export async function sendGmailBatch(messages, onResult) {
       }
     }
   } finally { await smtp.close(); }
+}
+
+/** Prefer authenticated transactional email; never silently resend a failed
+ * Resend attempt through Gmail (a timeout can occur after provider acceptance). */
+export async function sendSantaBatch(messages, onResult) {
+  if (mailProvider() !== "resend") return sendGmailBatch(messages, onResult);
+  for (let i = 0; i < messages.length; i++) {
+    const entry = messages[i];
+    if (i) await new Promise(resolve => setTimeout(resolve, 600));
+    let ok = false, error = null;
+    try {
+      const response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + process.env.RESEND_API_KEY, "Content-Type": "application/json", "Idempotency-Key": "rosie-santa/" + entry.claim },
+        body: JSON.stringify({ from: entry.mail.fromName + " <" + mailSender() + ">", to: [entry.mail.to], subject: entry.mail.subject, text: entry.mail.text, html: entry.mail.html }),
+        signal: AbortSignal.timeout(8000)
+      });
+      if (!response.ok) throw new Error("Resend API rejected the operation (" + response.status + ").");
+      const result = await response.json();
+      if (!result.id) throw new Error("Resend did not return an email ID.");
+      ok = true;
+    } catch (err) { error = err; }
+    await onResult(entry, ok, error);
+  }
 }

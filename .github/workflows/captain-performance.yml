@@ -1,7 +1,7 @@
 name: Captain gameplay performance comparison
 on:
   push:
-    branches: ['fix/captain-performance-20261208']
+    branches: ['fix/captain-performance-20261208', 'fix/rosie-release-reconciliation-20261215']
     paths:
       - 'scripts/benchmark-captain.mjs'
       - '.github/workflows/captain-performance.yml'

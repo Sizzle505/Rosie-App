@@ -28,7 +28,7 @@ export default function CaptainCinematicEnvironment({ underway, boost, streak, t
     // underlying painting stays mounted while this decorative layer is paused.
     const syncVisibility = () => {
       const expanded = captainPage?.querySelector(".captain-fullscreen-frame.is-expanded");
-      if (document.hidden || !visible || (expanded && expanded !== ownFrame)) {
+      if (document.hidden || !visible || !underway || (expanded && expanded !== ownFrame)) {
         if (!video.paused) video.pause();
       } else if (video.paused) {
         video.play().catch(() => { /* static painting remains available */ });
@@ -51,7 +51,7 @@ export default function CaptainCinematicEnvironment({ underway, boost, streak, t
       document.removeEventListener("visibilitychange", syncVisibility);
       video.pause();
     };
-  }, [smallPortrait, reduceMotion]);
+  }, [smallPortrait, reduceMotion, underway]);
 
   if (reduceMotion) return null;
   const composition = smallPortrait ? "portrait" : "wide";
