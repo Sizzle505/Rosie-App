@@ -35,17 +35,19 @@ const BRANDS = {
 export function santaBrand(value) { return value === "teddy" ? "teddy" : "rosie"; }
 function brandOf(value) { return BRANDS[santaBrand(value)]; }
 
+// A partially configured transactional sender is a configuration error,
+// not permission to silently switch back to the old Gmail sender.
+const resendKey = () => (process.env.RESEND_API_KEY || "").trim();
+const resendFrom = () => (process.env.ROSIE_RESEND_FROM || "").trim();
 export function mailProvider() {
-  const from = process.env.ROSIE_RESEND_FROM || "";
-  if (process.env.RESEND_API_KEY && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(from)) return "resend";
-  return "gmail";
+  return resendKey() || resendFrom() ? "resend" : "gmail";
 }
 export function mailConfigured() {
-  if (mailProvider() === "resend") return true;
+  if (mailProvider() === "resend") return Boolean(resendKey()) && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(resendFrom());
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(process.env.ROSIE_GMAIL_ADDRESS || "") &&
     Boolean((process.env.ROSIE_GMAIL_APP_PASSWORD || "").replace(/\s/g, ""));
 }
-export function mailSender() { return mailProvider() === "resend" ? process.env.ROSIE_RESEND_FROM : process.env.ROSIE_GMAIL_ADDRESS || FROM; }
+export function mailSender() { return mailProvider() === "resend" ? resendFrom() : process.env.ROSIE_GMAIL_ADDRESS || FROM; }
 export function privateGuestUrl(exchangeId, guestId, token, brand) {
   return brandOf(brand).origin + "/#randomizers?guest=" + exchangeId + "." + guestId + "." + token;
 }
@@ -321,6 +323,7 @@ export async function sendGmailBatch(messages, onResult) {
  * Resend attempt through Gmail (a timeout can occur after provider acceptance). */
 export async function sendSantaBatch(messages, onResult) {
   if (mailProvider() !== "resend") return sendGmailBatch(messages, onResult);
+  if (!mailConfigured()) throw new Error("Resend sender configuration is incomplete.");
   for (let i = 0; i < messages.length; i++) {
     const entry = messages[i];
     if (i) await new Promise(resolve => setTimeout(resolve, 600));
@@ -328,7 +331,7 @@ export async function sendSantaBatch(messages, onResult) {
     try {
       const response = await fetch("https://api.resend.com/emails", {
         method: "POST",
-        headers: { Authorization: "Bearer " + process.env.RESEND_API_KEY, "Content-Type": "application/json", "Idempotency-Key": "rosie-santa/" + entry.claim },
+        headers: { Authorization: "Bearer " + resendKey(), "Content-Type": "application/json", "Idempotency-Key": "rosie-santa/" + entry.claim },
         body: JSON.stringify({ from: entry.mail.fromName + " <" + mailSender() + ">", to: [entry.mail.to], subject: entry.mail.subject, text: entry.mail.text, html: entry.mail.html }),
         signal: AbortSignal.timeout(8000)
       });
