@@ -104,9 +104,12 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
           catch { continue; }
           usable++;
           const meter = meterAssessment(lines);
-          const candidate = { lines, meter, attempt };
+          const unknownWords = meter.rows.reduce((sum, row) => sum + row.words.filter(word => !word.known).length, 0);
+          const candidate = { lines, meter, attempt, unknownWords };
+          // Prefer a dictionary-verifiable draft on equal metrical distance,
+          // so a name with guessed syllables cannot trap every repair attempt.
           if (!best || meter.score < best.meter.score ||
-              (meter.score === best.meter.score && meter.verified && !best.meter.verified)) best = candidate;
+              (meter.score === best.meter.score && unknownWords < best.unknownWords)) best = candidate;
           if (meter.verified) return {
             lines, revised: attempt > 0, metre: "verified",
             counts: meter.counts
