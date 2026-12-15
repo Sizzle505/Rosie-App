@@ -37,7 +37,11 @@ function clipNearFace(c,s,W,H,side,reach){
  c.beginPath();
  if(side<0){c.moveTo(-18,-30);c.lineTo(W+18,-30)}
  else {c.moveTo(-18,H+30);c.lineTo(W+18,H+30)}
- for(let x=W+18;x>=-18;x-=9)c.lineTo(x,surface(s.scroll+x,side)-side*reach);
+ // At a phone's reduced backing resolution, tracing every nine logical
+ // pixels spends disproportionate time on subpixel clipping geometry.
+ const step=c.canvas?.width && c.canvas.width<640 ? 24 : 9;
+ for(let x=W+18;x>=-18;x-=step)c.lineTo(x,surface(s.scroll+x,side)-side*reach);
+ c.lineTo(-18,surface(s.scroll-18,side)-side*reach);
  c.closePath();c.clip();
 }
 // Cache the exact source plate at the destination's backing-pixel density.
