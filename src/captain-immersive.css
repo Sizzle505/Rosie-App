@@ -558,3 +558,29 @@
     mix-blend-mode: normal;
   }
 }
+
+/* Mobile rendering budget: preserve paintings, sprites, pickups, gameplay cues
+   and the actual game simulation. Idle ornamental layers must not continuously
+   invalidate a fullscreen composition. These rules do not apply on desktop. */
+@media (max-width: 720px) and (pointer: coarse) {
+  .page-captain .captain-fullscreen-frame:not(.is-expanded)
+    :is(.captain-cinematic,.captain-level-effects,.captain-painted-lantern,.captain-painted-spray),
+  .page-captain .captain-fullscreen-frame:not(.is-expanded)
+    :is(.captain-cinematic,.captain-level-effects,.captain-painted-lantern,.captain-painted-spray) *,
+  .page-captain .captain-outer-scene,
+  .page-captain .captain-outer-scene * {
+    animation: none !important;
+    will-change: auto !important;
+  }
+  .page-captain .captain-fullscreen-frame:not(.is-expanded)
+    :is(.captain-cinematic-current,.captain-cinematic-water-stars,.captain-cinematic-petals,.captain-cinematic-birds,.captain-cinematic-wave-glints),
+  .page-captain .captain-fs-yacht.is-expanded .yacht-course.is-underway
+    :is(.captain-cinematic-mist,.captain-cinematic-cloud,.captain-cinematic-sail,.captain-cinematic-foam) {
+    display: none !important;
+  }
+  .page-captain .captain-fs-yacht.is-expanded .yacht-course
+    :is(.captain-title-plaque,.course-compass-rose,.captain-course-banner,.captain-start-panel) {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
