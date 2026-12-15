@@ -1,7 +1,7 @@
 // Applies reviewed Captain and Secret Santa changes to the SHA-verified production source. Preview only.
 import{readFile as R,writeFile as W,mkdir as M,mkdtemp as D}from'node:fs/promises';import{createHash as H}from'node:crypto';import{spawnSync as S}from'node:child_process';import{dirname as P}from'node:path';const allowed='preview';if(process.env.VERCEL_ENV!==allowed)throw Error('Incorrect Vercel deployment environment');
 const hash=b=>H('sha1').update(b).digest('hex');if(hash(await R('package.json'))!=='8a30e008b5d4048efaed135aab6dbfb411decb1f'||hash(await R('src/main.jsx'))!=='79f5f5b161d226833cf0edc9d847a49a445c9b3f')throw Error('Not the exact live Rosie source');
-const B='a64455cd416db5e8a118438f4b481468b339ab34',N='ac9d6ce48d8af714df1b42aae8745e4e27bdda52',root='https://raw.githubusercontent.com/Sizzle505/Rosie-App/';
+const B='a64455cd416db5e8a118438f4b481468b339ab34',N='5d3b59d05ae0fd9e20340beecc12e959dd286524',root='https://raw.githubusercontent.com/Sizzle505/Rosie-App/';
 const get=async(ref,p)=>{const r=await fetch(root+ref+'/'+p);if(!r.ok)throw Error(ref+' '+p+' '+r.status);return Buffer.from(await r.arrayBuffer())};
 const work=await D('/tmp/rosie-reconcile-');
 const SANTA="4c18bdd20994fea027d83daf9ac9c543f397ea71";const santa=[["modified","api/_lib/secretSantaMail.js"],["modified","api/_lib/secretSantaNotifications.js"],["modified","api/secret-santa.js"],["added","docs/Secret-Santa-Boutique-Rollout.md"],["added","src/RosieGiftBoutique.css"],["added","src/RosieGiftBoutique.jsx"],["modified","src/RosieSecretSanta.jsx"],["added","src/rosieGiftCatalog.js"],["modified","tests/secret-santa-api.test.mjs"],["added","tests/secret-santa-boutique.test.mjs"]];const santaPaths=new Set(santa.map(x=>x[1]));
