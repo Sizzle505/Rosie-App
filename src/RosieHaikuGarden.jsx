@@ -231,8 +231,9 @@ export default function RosieHaikuGarden({ onNavigate }) {
     const verse = scroll.querySelector(".haiku-verse");
     const line = verse?.querySelector("p");
     if (!inner || !verse || !line) return undefined;
-    let frame = 0;
+    let frame = 0, disposed = false;
     const fit = () => {
+      if (disposed) return;
       window.cancelAnimationFrame(frame);
       frame = window.requestAnimationFrame(() => {
         scroll.style.removeProperty("--haiku-fit-size");
@@ -273,19 +274,24 @@ export default function RosieHaikuGarden({ onNavigate }) {
         }
       });
     };
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
+    let lastWidth = -1, lastHeight = -1;
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(entries => {
+      const rect = entries[0]?.contentRect;
+      if (!rect || (rect.width === lastWidth && rect.height === lastHeight)) return;
+      lastWidth = rect.width; lastHeight = rect.height;
+      fit();
+    }) : null;
     observer?.observe(inner);
     const desktop = window.matchMedia("(min-width:1200px) and (hover:hover) and (pointer:fine)").matches;
     if (desktop) {
-      observer?.observe(verse);
-      const meta = scroll.querySelector(".haiku-scroll-meta");
-      if (meta) observer?.observe(meta);
+      // Observe the scroll footprint, not the text this pass resizes.
       document.fonts?.addEventListener?.("loadingdone", fit);
     }
     window.addEventListener("resize", fit);
     fit();
     document.fonts?.ready?.then(fit).catch(() => {});
     return () => {
+      disposed = true;
       observer?.disconnect();
       window.cancelAnimationFrame(frame);
       window.removeEventListener("resize", fit);
@@ -346,10 +352,17 @@ export default function RosieHaikuGarden({ onNavigate }) {
       announce(created.revised ? "Rosie refined a new poem for your subject." : "A new original haiku about your subject.");
       setReaction({ type: "inspired" });
       window.requestAnimationFrame(() => scrollMobileTo(scrollDisplayRef.current));
-    } catch {
+    } catch (error) {
       if (sequence !== composeSequenceRef.current) return;
       // Never masquerade a catalogue poem as the original the user requested.
-      setComposeError("Rosie couldn't compose a new verse this time. The previous poem is unchanged. Please try again.");
+      const message = error?.code === "invalid_metre"
+        ? "Rosie could not finish a verified 5-7-5 verse. Try again for a fresh composition."
+        : error?.code === "provider_rate_limit" || error?.code === "too_many_requests"
+        ? "The poetry service is busy. Please try again shortly."
+        : error?.name === "AbortError" || error?.code === "timeout"
+        ? "Rosie's composition timed out. Please try again."
+        : "Rosie couldn't compose a new verse this time. The previous poem is unchanged. Please try again.";
+      setComposeError(message);
       announce("No new haiku was generated; your previous poem is unchanged.");
     } finally {
       if (sequence === composeSequenceRef.current) setIsComposing(false);
