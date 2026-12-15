@@ -614,3 +614,22 @@ body.captain-fullscreen-fallback-active>.captain-fullscreen-toggle.captain-exit-
  .captain-fullscreen-frame.captain-fs-tunnel:is(.is-expanded,.is-fallback-fullscreen) .ember-stage-marker{width:32px!important;height:32px!important}
  .captain-fullscreen-frame.captain-fs-tunnel:is(.is-expanded,.is-fallback-fullscreen) .ember-dig-hint{left:5px!important;right:5px!important;bottom:8px!important;font-size:8px!important;white-space:normal!important;text-align:center}
 }
+
+/* Keep inactive Captain cabinets mounted and laid out, but stop their
+   background animations and paint while another cabinet is fullscreen.
+   The active cabinet, its controls, briefings and overlays remain untouched. */
+body:has(.captain-fullscreen-frame:is(.captain-fs-yacht,.captain-fs-tunnel,.captain-fs-cosmic).is-expanded)
+  .captain-fullscreen-frame:is(.captain-fs-yacht,.captain-fs-tunnel,.captain-fs-cosmic):not(.is-expanded) {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+body:has(.captain-fullscreen-frame:is(.captain-fs-yacht,.captain-fs-tunnel,.captain-fs-cosmic).is-expanded)
+  .captain-fullscreen-frame:is(.captain-fs-yacht,.captain-fs-tunnel,.captain-fs-cosmic):not(.is-expanded),
+body:has(.captain-fullscreen-frame:is(.captain-fs-yacht,.captain-fs-tunnel,.captain-fs-cosmic).is-expanded)
+  .captain-fullscreen-frame:is(.captain-fs-yacht,.captain-fs-tunnel,.captain-fs-cosmic):not(.is-expanded) *,
+body:has(.captain-fullscreen-frame:is(.captain-fs-yacht,.captain-fs-tunnel,.captain-fs-cosmic).is-expanded)
+  .captain-fullscreen-frame:is(.captain-fs-yacht,.captain-fs-tunnel,.captain-fs-cosmic):not(.is-expanded) *::before,
+body:has(.captain-fullscreen-frame:is(.captain-fs-yacht,.captain-fs-tunnel,.captain-fs-cosmic).is-expanded)
+  .captain-fullscreen-frame:is(.captain-fs-yacht,.captain-fs-tunnel,.captain-fs-cosmic):not(.is-expanded) *::after {
+  animation-play-state: paused !important;
+}

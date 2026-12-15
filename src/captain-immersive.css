@@ -511,3 +511,59 @@
   .captain-game-page .captain-painted-spray::before,
   .captain-game-page .captain-painted-spray::after { display: none !important; }
 }
+
+/* Fullscreen cabinets cover the outer atmosphere completely. Keep the scene
+ * mounted so its selected artwork and transition state survive exiting play.
+ * Never hide the active cabinet's own cinematic layers. */
+.page-captain:has(.captain-fullscreen-frame.is-expanded) > .captain-outer-scene {
+  display: none !important;
+}
+.page-captain:has(.captain-fullscreen-frame.is-expanded) .captain-fullscreen-frame:not(.is-expanded) .captain-cinematic {
+  visibility: hidden !important;
+}
+.page-captain:has(.captain-fullscreen-frame.is-expanded) .captain-fullscreen-frame:not(.is-expanded) .captain-cinematic * {
+  animation-play-state: paused !important;
+}
+
+/* Skip offscreen paint for same-document game cabinets. Do not contain the
+ * Cosmic iframe: it needs to load and accept input before crossing the
+ * fullscreen boundary. Keep expanded, focused and modal cabinets visible. */
+@supports (content-visibility: auto) {
+  .page-captain .captain-fullscreen-frame:not(.captain-fs-cosmic):not(.is-expanded):not(:focus-within):not(:has([aria-modal="true"])) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none;
+  }
+  .page-captain .captain-fullscreen-frame.is-expanded,
+  .page-captain .captain-fullscreen-frame:focus-within {
+    content-visibility: visible;
+  }
+}
+
+/* Mobile WebKit can repeatedly rasterize full-course masks, blend layers,
+ * and weather over the moving yacht. Keep the scenic plates, wakes, lane
+ * cues, obstacles, boost and collection feedback. Pause only the ambient
+ * ornaments while a portrait touch race is underway. */
+@media (max-width: 680px) and (pointer: coarse) and (orientation: portrait) {
+  .captain-fs-yacht.is-expanded .yacht-course.is-underway
+    :is(.captain-cinematic-mist,.captain-cinematic-cloud,.captain-cinematic-sail) {
+    animation-play-state: paused !important;
+  }
+  .captain-fs-yacht.is-expanded .yacht-course.is-underway
+    :is(.captain-cinematic-current,.captain-cinematic-wave-glints,.captain-cinematic-water-stars,.captain-cinematic-birds,.captain-cinematic-petals),
+  .captain-fs-yacht.is-expanded .yacht-course.is-underway .captain-cinematic-sun-track::after {
+    display: none !important;
+  }
+  .captain-fs-yacht.is-expanded .yacht-course.is-underway .captain-painted-lantern {
+    animation-play-state: paused !important;
+    mix-blend-mode: normal;
+  }
+}
+
+/* Stability pass: the measured idle-page bottleneck is decorative animation,
+ * not gameplay. Keep the original art; let only the expanded cabinet animate. */
+.page-captain:not(:has(.captain-fullscreen-frame.is-expanded)) :is(.captain-outer-scene,.captain-cinematic.is-idle,.captain-level-effects),
+.page-captain:not(:has(.captain-fullscreen-frame.is-expanded)) :is(.captain-outer-scene,.captain-cinematic.is-idle,.captain-level-effects) *,
+.page-captain:not(:has(.captain-fullscreen-frame.is-expanded)) :is(.captain-outer-scene,.captain-cinematic.is-idle,.captain-level-effects) *::before,
+.page-captain:not(:has(.captain-fullscreen-frame.is-expanded)) :is(.captain-outer-scene,.captain-cinematic.is-idle,.captain-level-effects) *::after{animation:none!important;will-change:auto!important;}
+.page-captain .captain-cinematic.is-idle .captain-cinematic-water{visibility:hidden;}
+@media(pointer:coarse){.page-captain :is(.captain-title-plaque,.course-compass-rose,.captain-course-banner,.captain-start-panel){backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}}
