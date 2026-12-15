@@ -1,0 +1,34 @@
+name: Rosie and Teddy live Haiku smoke
+on:
+  push:
+    branches: ['qa/rosie-live-smoke-20261215']
+    paths: ['.github/workflows/rosie-live-smoke-20261215.yml']
+permissions:
+  contents: read
+jobs:
+  public-endpoints:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Verify original Haiku generation on public endpoints
+        run: |
+          node --input-type=module <<'NODE'
+          const cases = [
+            {host:"https://rosieverse.app",pet:"rosie",topic:"a rainy garden",mood:"zen"},
+            {host:"https://rosieverse.app",pet:"teddy",topic:"a birthday cake",mood:"sweet"},
+            {host:"https://teddyverse26.vercel.app",pet:"teddy",topic:"an autumn forest",mood:"zen"}
+          ];
+          const results = await Promise.all(cases.map(async ({host,pet,topic,mood})=>{
+            const start=Date.now();
+            try {
+              const r=await fetch(host+"/api/rosie-ai",{method:"POST",headers:{"Content-Type":"application/json",Origin:host},body:JSON.stringify({feature:"haiku",pet,topic,mood,variation:0}),signal:AbortSignal.timeout(32000)});
+              const j=await r.json();
+              const ok=r.ok&&j.feature==="haiku"&&j.metre==="verified"&&JSON.stringify(j.counts)==="[5,7,5]"&&Array.isArray(j.lines)&&j.lines.length===3;
+              const result={host,pet,status:r.status,verified:ok,metre:j.metre,counts:j.counts,error:typeof j.error==="string"?j.error:undefined,ms:Date.now()-start};
+              console.log("LIVE_HAIKU "+JSON.stringify(result));return ok;
+            } catch(e) {
+              console.log("LIVE_HAIKU "+JSON.stringify({host,pet,verified:false,error:e.name,ms:Date.now()-start}));return false;
+            }
+          }));
+          if(results.some(x=>!x))process.exitCode=1;
+          NODE
