@@ -10,6 +10,7 @@ const DISPOSITIONS = Object.freeze({
 const POEM_OUTPUT = 'Output ONLY a JSON object of this shape: {"lines":["first line","second line","third line"]}. No markdown or commentary.';
 const POEM_BATCH_OUTPUT = 'Write THREE distinct candidate haikus about the same subject, each with exactly three 5/7/5 lines and its own sharp, tasteful Shiba wink. Return ONLY JSON {"poems":[{"lines":["line one","line two","line three"]},{"lines":["line one","line two","line three"]},{"lines":["line one","line two","line three"]}]}. No markdown or commentary.';
 const POEM_BATCH_OUTPUT_TEDDY = 'Write THREE distinct candidate haikus about the same subject, each with exactly three 5/7/5 lines and its own sharp, tasteful Spitz wink. Return ONLY JSON {"poems":[{"lines":["line one","line two","line three"]},{"lines":["line one","line two","line three"]},{"lines":["line one","line two","line three"]}]}. No markdown or commentary.';
+const LINE_REPAIR_OUTPUT = 'Return ONLY JSON {"lineOptions":[["line one variant A","line one variant B"],["line two variant A","line two variant B"],["line three variant A","line three variant B"]]}. Each inner array has up to six alternative replacements for that same line. For a line already verified, return its original text as the only option. No numbering, syllable annotations, or commentary.';
 const ORACLE_OUTPUT = 'Output ONLY a JSON object of this shape: {"text":"answer","tone":"positive|uncertain|negative"}. No markdown or commentary.';
 
 const POETIC_VOICES = [
@@ -83,7 +84,7 @@ export function makeRosiePrompt(feature, input, pet = "rosie") {
   };
 }
 
-export function makeHaikuRepairPrompt(input, original, rows, failure = "metre", pet = "rosie") {
+export function makeHaikuRepairPrompt(input, original, rows, failure = "metre", pet = "rosie", finalAttempt = false) {
   const teddy = pet === "teddy";
   const base = makeRosiePrompt("haiku", input, pet);
   const detail = failure === "metre"
@@ -94,20 +95,22 @@ export function makeHaikuRepairPrompt(input, original, rows, failure = "metre", 
             word.word + "(" + word.counts.join("/") + (word.known ? "" : "?") + ")"
           ).join(" + ");
           return "Line " + (index + 1) + ": " + (original[index] || "") + " -> " +
-            row.count + " syllables; TARGET " + row.target + ". Word counts: " + pieces + ".";
+            row.count + " syllables; TARGET " + row.target + ". " + (row.matches && row.confident ? "VERIFIED: leave this line unchanged. " : "REPAIR REQUIRED. ") + "Word counts: " + pieces + ".";
         }),
         "Any word marked ? was absent from the pronunciation dictionary. Replace it with a common, unambiguous English word or describe the subject without repeating an unverifiable name.",
         "Revise only as much as necessary to make the poem exactly 5 / 7 / 5 in spoken syllables. Preserve the original subject, its vivid imagery, and " + (teddy ? "Teddy's sparkling canine wit." : "Rosie's delicate canine wit.")
       ].join("\n")
     : "Your draft did not contain three correctly formatted lines. Produce a clean original 5-7-5 poem about the same specific subject.";
   return {
-    system: base.system.replace(teddy ? POEM_BATCH_OUTPUT_TEDDY : POEM_BATCH_OUTPUT, POEM_OUTPUT),
+    system: base.system.replace(teddy ? POEM_BATCH_OUTPUT_TEDDY : POEM_BATCH_OUTPUT,
+      failure === "metre" ? LINE_REPAIR_OUTPUT : POEM_OUTPUT),
     user: [
       base.user,
       detail,
       original.length ? "Previous draft: " + JSON.stringify(original) : "",
       teddy ? "Do not lose the subject, poetic sparkle, or the irrepressible Spitz perspective." : "Do not lose the subject, poetic grandeur, or the understated Shiba perspective.",
-      POEM_OUTPUT
+      failure === "metre" ? "Give six distinct concise alternatives for each REPAIR REQUIRED line. Each alternative must fit the other two lines, with the same subject and narrative. " + (finalAttempt ? "For an unverified line, use only familiar one-syllable words: exactly five words for line one or three, or seven words for line two. Avoid names, contractions and unusual compounds." : "Use familiar short words and genuinely different phrasings, not repeated variants.") : "",
+      failure === "metre" ? LINE_REPAIR_OUTPUT : POEM_OUTPUT
     ].filter(Boolean).join("\n")
   };
 }

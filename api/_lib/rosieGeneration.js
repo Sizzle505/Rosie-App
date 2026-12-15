@@ -31,6 +31,25 @@ export function validateHaikuContent(value) {
   return lines;
 }
 
+// Repair one coherent draft, preserving every already-verified line.
+function repairWithLineOptions(output, draft) {
+  if (!draft || !Array.isArray(output?.lineOptions) || output.lineOptions.length !== 3) return null;
+  const lines = draft.lines.slice();
+  for (let i = 0; i < 3; i++) {
+    const row = draft.meter.rows[i];
+    if (row.matches && row.confident) continue;
+    if (!Array.isArray(output.lineOptions[i])) continue;
+    for (const value of output.lineOptions[i].slice(0, 8)) {
+      if (typeof value !== "string") continue;
+      const line = value.trim();
+      if (line.length < 3 || line.length > 70 || /[\r\n<>]/.test(line)) continue;
+      const assessment = lineSyllableAssessment(line, row.target);
+      if (assessment.matches && assessment.confident) { lines[i] = line; break; }
+    }
+  }
+  return {lines};
+}
+
 function validateOracleContent(value) {
   if (typeof value?.text !== "string") throw new RosieAIError("invalid_fortune");
   const text = value.text.trim();
@@ -39,7 +58,7 @@ function validateOracleContent(value) {
   return { text, tone };
 }
 
-async function complete({ key, feature, prompt, signal, temperature }) {
+async function complete({ key, feature, prompt, signal, temperature, maxTokens }) {
   let response;
   try {
     response = await fetch(ENDPOINT, {
@@ -52,7 +71,7 @@ async function complete({ key, feature, prompt, signal, temperature }) {
         stream: false,
         store: false,
         temperature: temperature ?? (feature === "haiku" ? 0.77 : 0.72),
-        max_tokens: feature === "haiku" ? 460 : 230,
+        max_tokens: maxTokens ?? (feature === "haiku" ? 700 : 230),
         response_format: { type: "json_object" },
         venice_parameters: { disable_thinking: true, enable_web_search: "off" },
         messages: [{ role: "system", content: prompt.system }, { role: "user", content: prompt.user }]
@@ -90,13 +109,16 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
     for (let attempt = 0; attempt < 3; attempt++) {
       const prompt = attempt === 0
         ? firstPrompt
-        : makeHaikuRepairPrompt(input, best?.lines || [], best?.meter?.rows || [], best ? "metre" : "format", pet);
+        : makeHaikuRepairPrompt(input, best?.lines || [], best?.meter?.rows || [], best ? "metre" : "format", pet, attempt === 2);
       try {
         const output = await complete({
           key, feature, prompt, signal: controller.signal,
-          temperature: attempt === 0 ? 0.84 : 0.46
+          temperature: attempt === 0 ? 0.84 : 0.62,
+          maxTokens: attempt === 0 ? 700 : 1100
         });
-        const options = Array.isArray(output?.poems) ? output.poems.slice(0, 3) : [output];
+        const options = Array.isArray(output?.poems) ? output.poems.slice(0, 6) : [output];
+        const repaired = repairWithLineOptions(output, best);
+        if (repaired) options.push(repaired);
         let usable = 0;
         for (const option of options) {
           let lines;
@@ -105,11 +127,13 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
           usable++;
           const meter = meterAssessment(lines);
           const unknownWords = meter.rows.reduce((sum, row) => sum + row.words.filter(word => !word.known).length, 0);
-          const candidate = { lines, meter, attempt, unknownWords };
+          const verifiedRows = meter.rows.filter(row => row.matches && row.confident).length;
+          const candidate = { lines, meter, attempt, unknownWords, verifiedRows };
           // Prefer a dictionary-verifiable draft on equal metrical distance,
           // so a name with guessed syllables cannot trap every repair attempt.
-          if (!best || meter.score < best.meter.score ||
-              (meter.score === best.meter.score && unknownWords < best.unknownWords)) best = candidate;
+          if (!best || verifiedRows > best.verifiedRows ||
+              (verifiedRows === best.verifiedRows && (meter.score < best.meter.score ||
+              (meter.score === best.meter.score && unknownWords < best.unknownWords)))) best = candidate;
           if (meter.verified) return {
             lines, revised: attempt > 0, metre: "verified",
             counts: meter.counts

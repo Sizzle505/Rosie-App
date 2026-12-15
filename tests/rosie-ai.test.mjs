@@ -307,3 +307,34 @@ test("curly and straight contractions use the same pronunciation", () => {
     assert.deepEqual(curly, straight);
   }
 });
+
+
+test("line-level repair keeps verified lines and selects exact alternatives without changing the subject", async () => {
+  const key = process.env.VENICE_API_KEY;
+  const originalFetch = globalThis.fetch;
+  process.env.VENICE_API_KEY = "test-key-do-not-deploy";
+  let calls = 0;
+  globalThis.fetch = async (_url, options) => {
+    calls++;
+    const request = JSON.parse(options.body);
+    if (calls === 2) {
+      assert.match(request.messages[1].content, /VERIFIED: leave this line unchanged/);
+      assert.match(request.messages[1].content, /six distinct/);
+    }
+    const value = calls === 1
+      ? {lines:["Bright stars crown the night","I look at the stars","Cheese waits on the plate"]}
+      : {lineOptions:[["Wrong first line"],["Too short","My nose finds the hidden path"],["Wrong last line"]]};
+    return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(value)}}]})};
+  };
+  try {
+    const res=await invoke({feature:"haiku",topic:"Rosie under the stars",mood:"zen",variation:0});
+    assert.equal(res.code,200);
+    assert.equal(calls,2);
+    assert.deepEqual(res.payload.lines,["Bright stars crown the night","My nose finds the hidden path","Cheese waits on the plate"]);
+    assert.deepEqual(res.payload.counts,[5,7,5]);
+    assert.equal(res.payload.metre,"verified");
+  } finally {
+    if(key===undefined)delete process.env.VENICE_API_KEY;else process.env.VENICE_API_KEY=key;
+    globalThis.fetch=originalFetch;
+  }
+});
