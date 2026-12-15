@@ -96,6 +96,7 @@ export function makeHaikuRepairPrompt(input, original, rows, failure = "metre", 
           return "Line " + (index + 1) + ": " + (original[index] || "") + " -> " +
             row.count + " syllables; TARGET " + row.target + ". Word counts: " + pieces + ".";
         }),
+        "Any word marked ? was absent from the pronunciation dictionary. Replace it with a common, unambiguous English word or describe the subject without repeating an unverifiable name.",
         "Revise only as much as necessary to make the poem exactly 5 / 7 / 5 in spoken syllables. Preserve the original subject, its vivid imagery, and " + (teddy ? "Teddy's sparkling canine wit." : "Rosie's delicate canine wit.")
       ].join("\n")
     : "Your draft did not contain three correctly formatted lines. Produce a clean original 5-7-5 poem about the same specific subject.";
