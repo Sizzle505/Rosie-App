@@ -159,6 +159,10 @@ function composeScene(scene, topic) {
   const a = variantBank(options("image"),options("move"),options("place"),5);
   const b = variantBank(options("detail"),options("stir"),options("moment"),7);
   const c = variantBank(["I"],options("turn"),options("end"),5);
+  if (process.env.VERCEL_ENV === "preview" && process.env.HAIKU_SCENE_FIRST_SMOKE === "1") {
+    const roles = ["image","move","place","detail","stir","moment","turn","end"];
+    console.log("HAIKU_SCENE_COUNTS " + JSON.stringify({roles:roles.map(k=>[k,options(k).length]), banks:[a.length,b.length,c.length],anchors:anchors.size}));
+  }
   let best = null, bestScore = -Infinity;
   for(const x of a) for(const y of b) for(const z of c) {
     const lines=[x,y,z];
@@ -225,6 +229,7 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
       return validateOracleContent(await complete({ key, feature, prompt: firstPrompt, signal: controller.signal }));
     }
 
+    const sceneFirst = process.env.VERCEL_ENV === "preview" && process.env.HAIKU_SCENE_FIRST_SMOKE === "1";
     let best = null;
     let lastFormatError = null;
     const anchors = topicConcepts(input.topic);
@@ -233,7 +238,7 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
     // Three attempts maximum. CMU pronunciation entries determine metre;
     // the model gets exact per-word feedback for revisions.
     for (let attempt = 0; attempt < 3; attempt++) {
-      const prompt = attempt === 0
+      const prompt = sceneFirst ? (attempt === 0 ? makeHaikuScenePrompt(input,pet) : attempt === 1 ? firstPrompt : makeHaikuRepairPrompt(input, best?.lines || [], best?.meter?.rows || [], best && !best.meter.verified ? 'metre' : 'format', pet)) : attempt === 0
         ? firstPrompt
         : attempt === 1
           ? best?.meter.verified
@@ -243,12 +248,13 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
       try {
         const output = await complete({
           key, feature, prompt, signal: controller.signal,
-          temperature: attempt === 0 ? 0.84 : attempt === 2 ? 0.44 : 0.62,
+          temperature: sceneFirst && attempt===0 ? 0.36 : attempt === 0 ? 0.84 : attempt === 2 ? 0.44 : 0.62,
           maxTokens: attempt === 0 ? 1150 : 1650
         });
         const options = Array.isArray(output?.poems) ? output.poems.slice(0, 6) : [output];
         const repaired = repairWithLineOptions(output, best, input.topic);
         const composed = composeScene(output?.scene, input.topic);
+        if (sceneFirst) console.log('HAIKU_SCENE_ATTEMPT ' + JSON.stringify({pet,variation:input.variation,attempt,receivedScene:!!output?.scene,composed:!!composed}));
         if (composed) options.push({lines:composed});
         if (repaired) options.push(repaired);
         let usable = 0;
@@ -281,6 +287,7 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
           if (!best) throw error;
           break;
         }
+        if (sceneFirst) console.log('HAIKU_SCENE_ATTEMPT ' + JSON.stringify({pet,variation:input.variation,attempt,error:error.code}));
         lastFormatError = error;
         // Best poem survives a malformed revision; don't lose an original.
       }

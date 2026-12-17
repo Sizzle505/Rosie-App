@@ -9,7 +9,7 @@ if (!process.env.VENICE_API_KEY?.trim()) {
   console.error("HAIKU_PREVIEW_SMOKE blocked: provider config unavailable");
   process.exit(2);
 }
-process.env.HAIKU_PRIVATE_SMOKE_DIAGNOSTICS = "1";
+process.env.HAIKU_SCENE_FIRST_SMOKE = "1";
 const checks = [
   ["kite", "rosie", "A red kite above a frozen pond", [/\bkite\b/i, /\b(ice|frozen|freeze\w*|pond)\b/i]],
   ["roof", "rosie", "Rain on a tin roof", [/\b(rain\w*|drops|drip\w*)\b/i, /\b(roof|tin)\b/i]],
