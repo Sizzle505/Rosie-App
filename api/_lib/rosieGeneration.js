@@ -145,6 +145,8 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
       return validateOracleContent(await complete({ key, feature, prompt: firstPrompt, signal: controller.signal }));
     }
 
+    const diag = process.env.VERCEL_ENV === "preview" && process.env.HAIKU_PRIVATE_SMOKE_DIAGNOSTICS === "1";
+    const trace = (value) => { if (diag) console.log("HAIKU_DIAGNOSTIC " + JSON.stringify({pet, variation:input.variation, ...value})); };
     let best = null;
     let lastFormatError = null;
 
@@ -163,6 +165,7 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
         const options = Array.isArray(output?.poems) ? output.poems.slice(0, 6) : [output];
         const repaired = repairWithLineOptions(output, best);
         if (repaired) options.push(repaired);
+        const candidateMeters = [];
         let usable = 0;
         for (const option of options) {
           let lines;
@@ -172,17 +175,19 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
           const meter = meterAssessment(lines);
           const unknownWords = meter.rows.reduce((sum, row) => sum + row.words.filter(word => !word.known).length, 0);
           const verifiedRows = meter.rows.filter(row => row.matches && row.confident).length;
+          if (diag) candidateMeters.push(meter.rows.map(row=>({n:row.count,u:row.words.filter(x=>!x.known).length})));
           const candidate = { lines, meter, attempt, unknownWords, verifiedRows };
           // Prefer a dictionary-verifiable draft on equal metrical distance,
           // so a name with guessed syllables cannot trap every repair attempt.
           if (!best || verifiedRows > best.verifiedRows ||
               (verifiedRows === best.verifiedRows && (meter.score < best.meter.score ||
               (meter.score === best.meter.score && unknownWords < best.unknownWords)))) best = candidate;
-          if (meter.verified) return {
+          if (meter.verified) { trace({attempt, schema:Object.keys(output ?? {}).filter(k=>["lines","lineOptions","lineSlots","poems"].includes(k)), candidateMeters, verified:true}); return {
             lines, revised: attempt > 0, metre: "verified",
             counts: meter.counts
-          };
+          }; }
         }
+        trace({attempt, schema:Object.keys(output ?? {}).filter(k=>["lines","lineOptions","lineSlots","poems"].includes(k)), candidateMeters, repaired:!!repaired, slots:Array.isArray(output?.lineSlots)?output.lineSlots.map(row=>Array.isArray(row)?row.map(group=>Array.isArray(group)?group.length:-1):null):null});
         if (!usable) throw new RosieAIError("invalid_poem");
       } catch (error) {
         if (!(error instanceof RosieAIError)) throw error;
@@ -190,6 +195,7 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
           if (!best) throw error;
           break;
         }
+        trace({attempt,error:error.code});
         lastFormatError = error;
         // Best poem survives a malformed revision; don't lose an original.
       }

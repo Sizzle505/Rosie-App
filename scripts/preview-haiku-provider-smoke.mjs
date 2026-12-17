@@ -9,6 +9,7 @@ if (!process.env.VENICE_API_KEY?.trim()) {
   console.error("HAIKU_PREVIEW_SMOKE blocked: provider config unavailable");
   process.exit(2);
 }
+process.env.HAIKU_PRIVATE_SMOKE_DIAGNOSTICS = "1";
 const checks = [
   ["kite", "rosie", "A red kite above a frozen pond", [/\bkite\b/i, /\b(ice|frozen|freeze\w*|pond)\b/i]],
   ["roof", "rosie", "Rain on a tin roof", [/\b(rain\w*|drops|drip\w*)\b/i, /\b(roof|tin)\b/i]],
@@ -24,7 +25,7 @@ const meet = await Promise.all(checks.map(async ([caseId, pet, topic, themes], i
   };
   try {
     await handler({method:"POST", headers:{"x-forwarded-for":"preview-haiku-smoke-" + i},
-      body:{feature:"haiku",pet,topic,mood:"zen",variation:0}}, res);
+      body:{feature:"haiku",pet,topic,mood:"zen",variation:i}}, res);
     const result = res.payload ?? {};
     const linesValid = Array.isArray(result.lines) && result.lines.length === 3;
     const verified = linesValid && assessHaikuMeter(result.lines).verified;
