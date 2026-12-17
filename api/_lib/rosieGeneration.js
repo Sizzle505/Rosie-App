@@ -258,11 +258,16 @@ function composeScene(scene, topic) {
   // Never attach the visitor's nouns to an unrelated provider scene.
   const generated = ["image","move","place","detail","stir","moment","turn","end"].flatMap(options).join(" ");
   if (!anchorCount(generated,anchors)) return null;
+  const grammarTelemetry = process.env.VERCEL_ENV === "preview" && process.env.HAIKU_AGREEMENT_SMOKE === "1";
+  const bankTelemetry = [];
   function variantBank(nouns, verbs, tails, target, canAddTiming = false, isTurn = false) {
+    let rejected = 0, strong = 0;
+    const near = new Set();
     const found = new Map();
     for (const noun of nouns) for (const verb of verbs) for (const tail of ["",...tails]) {
       const agreed = agreeScenePredicate(noun,verb,isTurn);
-      if(!agreed) continue;
+      if(!agreed) { rejected++; continue; }
+      strong++;
       const timing = canAddTiming && !/^(?:now|still|already|can|may|will)\b/i.test(agreed.predicate) ? ["","still","now"] : [""];
       for (const tag of timing) {
         const full = [agreed.subject,tag,agreed.predicate,tail].filter(Boolean).join(" ");
@@ -273,11 +278,13 @@ function composeScene(scene, topic) {
         for (const line of possible) {
           if (!line || line.length > 70 || found.has(line.toLowerCase())) continue;
           const row = lineSyllableAssessment(line,target);
+          if (row.confident) near.add(row.count);
           if (row.matches && row.confident)
             found.set(line.toLowerCase(), {line:line[0].toUpperCase()+line.slice(1),added:tag!=="" || (isTurn && noun!=="I")});
         }
       }
     }
+    if (grammarTelemetry) bankTelemetry.push({target,rejected,strong,near:[...near].sort(),exact:found.size});
     return [...found.values()].sort((a,b)=>anchorCount(b.line,anchors)-anchorCount(a.line,anchors) || Number(a.added)-Number(b.added)).slice(0,24).map(x=>x.line);
   }
   const [literalImage,literalDetail] = literalSceneNouns(topic);
@@ -299,6 +306,7 @@ function composeScene(scene, topic) {
     const score=10*count+separate-common-4*filler-closingStyleCost;
     if(score>bestScore){bestScore=score;best=lines;}
   }
+  if (grammarTelemetry) console.log("HAIKU_AGREEMENT_BANKS "+JSON.stringify({survived:!!best,banks:bankTelemetry}));
   return best;
 }
 
@@ -376,6 +384,7 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
         const options = Array.isArray(output?.poems) ? output.poems.slice(0, 6) : [output];
         const repaired = repairWithLineOptions(output, best, input.topic);
         const composed = composeScene(output?.scene, input.topic);
+        if (process.env.VERCEL_ENV==="preview"&&process.env.HAIKU_AGREEMENT_SMOKE==="1") console.log("HAIKU_AGREEMENT_STAGE "+JSON.stringify({pet,variation:input.variation,attempt,scene:!!output?.scene,composed:!!composed}));
         if (composed) options.push({lines:composed});
         if (repaired) options.push(repaired);
         let usable = 0;

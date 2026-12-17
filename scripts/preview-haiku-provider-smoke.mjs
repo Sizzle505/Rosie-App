@@ -12,6 +12,7 @@ if (!process.env.VENICE_API_KEY?.trim()) {
 }
 // Validate the final rendered surface against the controlled scene syntax
 // without logging any poem text. This checks agreement, not literary quality.
+process.env.HAIKU_AGREEMENT_SMOKE = "1";
 function conforms(line, isTurn) {
   const text=line.trim().replace(/[,.!?;:]/g,"").replace(/^I['’]m /i,"I am ").replace(/^I['’]ll /i,"I will ").replace(/^I['’]d /i,"I would ");
   if(/\b(?:pond\s+(?:now\s+|still\s+)?rise|sky\s+(?:now\s+|still\s+)?patter|roof\s+(?:now\s+|still\s+)?sway)\b/i.test(text)) return false;
