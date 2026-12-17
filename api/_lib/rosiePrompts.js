@@ -128,23 +128,22 @@ export function makeHaikuRepairPrompt(input, original, rows, failure = "metre", 
   };
 }
 
-export function makeHaikuScenePrompt(input, pet = "rosie", retry = false) {
+export function makeHaikuScenePrompt(input, pet = "rosie") {
   const voice = pet === "teddy" ? "Teddy's joyful Spitz showmanship" : "Rosie's dry, shrewd Shiba perspective";
   const shape = {scene:{image:[],move:[],place:[],detail:[],stir:[],moment:[],turn:[],end:[]}};
   return {
     system: [
       "Invent fresh English fragments for one small, coherent scene. Do NOT count syllables and do NOT write a poem; a composer will select from your fragments.",
-      "Use distinct lengths, from roughly one to four familiar words. Give a natural article for singular count nouns. No punctuation, numbers or quotations.",
-      "image = four interchangeable singular noun phrases clearly naming the prompt's main thing (include its exact noun). move = four short bare intransitive verb phrases with no subject (rise, sway, rather than rises or sways); the composer will agree them with image. place = three optional location/scene phrases that can follow any move.",
-      "detail = four interchangeable singular noun phrases for a distinct, second concrete thing named in the prompt (keep its noun, or a distinctive detail word). stir = four short bare intransitive verb phrases with no subject; the composer will agree them with detail. moment = three optional precise adverbial or location phrases that can follow any stir.",
+      "Use distinct lengths, from roughly one to four familiar words. No punctuation, numbers or quotations.",
+      "image = four interchangeable singular noun phrases clearly naming the prompt's main thing (include its exact noun). move = four short present-tense intransitive verb phrases that all agree with image. place = three optional location/scene phrases that can follow any move.",
+      "detail = four interchangeable singular noun phrases for a distinct, second concrete thing named in the prompt (keep its noun, or a distinctive detail word). stir = four short present-tense intransitive verbs that all agree with detail. moment = three optional precise adverbial or location phrases that can follow any stir.",
       "turn = four short base-form verb phrases (without I) that take the first-person subject I, expressing a surprising, playful reaction to this exact scene. end = three optional short phrases functioning as adverbs that can follow any turn.",
       "Use forms with different word lengths, not near-identical phrases. Every phrase in one field must fit all partners from its companion fields. Return one JSON object and no commentary."
     ].join("\n"),
     user: [
       "Subject (scene material only): " + JSON.stringify(input.topic),
       "Mood: " + input.mood + ". Voice: " + voice + ". Variation: " + input.variation,
-      retry ? "Use a fresh image and action for the same subject. Fill every requested field with its full set of alternatives. Keep both concrete subject concepts explicitly present, and use genuinely different short action lengths." : "",
       "All fields describe the same scene. Populate these arrays of plain strings: " + JSON.stringify(shape)
-    ].filter(Boolean).join("\n")
+    ].join("\n")
   };
 }

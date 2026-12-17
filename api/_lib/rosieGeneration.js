@@ -302,6 +302,11 @@ function composeScene(scene, topic) {
   return best;
 }
 
+function makeSceneRetryPrompt(input,pet) {
+  const prompt=makeHaikuScenePrompt(input,pet);
+  return {...prompt,user:prompt.user+"\nUse a fresh image and action for the same subject. Fill every requested field with its full set of alternatives. Keep both concrete subject concepts explicitly present."};
+}
+
 function validateOracleContent(value) {
   if (typeof value?.text !== "string") throw new RosieAIError("invalid_fortune");
   const text = value.text.trim();
@@ -366,7 +371,7 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
       const prompt = attempt === 0
         ? makeHaikuScenePrompt(input, pet)
         : attempt === 1
-          ? sceneRetry ? makeHaikuScenePrompt(input,pet,true) : firstPrompt
+          ? sceneRetry ? makeSceneRetryPrompt(input,pet) : firstPrompt
           : makeHaikuRepairPrompt(input, best?.lines || [], best?.meter?.rows || [], best && !best.meter.verified ? "metre" : "format", pet);
       try {
         const output = await complete({
