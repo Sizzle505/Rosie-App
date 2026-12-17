@@ -381,12 +381,17 @@ for (const f of phraseRepairCases) {
       if (calls === 1) sharedSignal = options.signal;
       assert.equal(options.signal, sharedSignal, "one deadline covers all requests");
       assert.match(request.messages[1].content, new RegExp(f.topic, "i"));
+      if (calls === 2 || calls === 3) {
+        const shape = JSON.parse(request.messages[1].content.split("do not add keys: ")[1]);
+        const expected = assessHaikuMeter(f.draft).rows.flatMap((row,index)=>row.matches&&row.confident?[]:[`L${index+1}`]);
+        assert.deepEqual(Object.keys(shape.alts),expected);
+      }
       if (calls === 3) {
-        assert.match(request.messages[0].content, /parts/);
+        assert.match(request.messages[0].content, /flat strings/);
         assert.doesNotMatch(request.messages[0].content, /Return ONLY JSON \{"lineOptions"/);
         assert.match(request.messages[1].content, /Required keys/);
       }
-      const value = [{lines:f.draft}, {lineOptions:f.wholeOptions}, {parts:Object.fromEntries(f.slots.flatMap((v,index)=>v?[[`L${index+1}`,v]]:[]))}][calls-1];
+      const value = [{lines:f.draft}, {alts:Object.fromEntries(f.wholeOptions.map((v,index)=>[`L${index+1}`,v]))}, {alts:Object.fromEntries(f.slots.flatMap((v,index)=>v?[[`L${index+1}`,["Much too short",f.poem[index],"Far too long to fit the exact line in this short verse"]]]:[]))}][calls-1];
       return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(value)}}]})};
     };
     try {

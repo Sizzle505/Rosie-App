@@ -169,7 +169,7 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
         const output = await complete({
           key, feature, prompt, signal: controller.signal,
           temperature: attempt === 0 ? 0.84 : attempt === 2 ? 0.44 : 0.62,
-          maxTokens: attempt === 0 ? 700 : 1100
+          maxTokens: attempt === 0 ? 1150 : 1650
         });
         const options = Array.isArray(output?.poems) ? output.poems.slice(0, 6) : [output];
         const repaired = repairWithLineOptions(output, best);
@@ -194,7 +194,7 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
               (meter.score === best.meter.score && unknownWords < best.unknownWords)))) best = candidate;
           if (meter.verified) verified.push({lines, revised:attempt > 0, metre:"verified", counts:meter.counts});
         }
-        trace({attempt,verified:verified.length,schema:Object.keys(output ?? {}).filter(k=>["lines","lineOptions","lineSlots","poems","alts","parts"].includes(k)),candidateMeters, keys:["L1","L2","L3"].map(k=>[k,Array.isArray(output?.alts?.[k])?output.alts[k].length:0,Array.isArray(output?.parts?.[k])?output.parts[k].map(a=>Array.isArray(a)?a.length:-1):[]])});
+        trace({attempt,verified:verified.length,schema:Object.keys(output ?? {}).filter(k=>["lines","lineOptions","lineSlots","poems","alts","parts"].includes(k)),candidateMeters, keys:["L1","L2","L3"].map((k,i)=>[k,Array.isArray(output?.alts?.[k])?output.alts[k].slice(0,10).flatMap(value=>typeof value==="string"?[lineSyllableAssessment(value,[5,7,5][i]).count]:[]):[]])});
         if (verified.length) {
           const subjectWords = recognizableWords(input.topic);
           const overlap = ({lines}) => {

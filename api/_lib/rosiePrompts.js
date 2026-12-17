@@ -109,17 +109,20 @@ export function makeHaikuRepairPrompt(input, original, rows, failure = "metre", 
   const required = rows.flatMap((row,index) =>
     row.matches && row.confident ? [] : [{key:"L" + (index + 1), count:row.target}]
   );
-  const keys = required.map(({key,count}) => key + " exactly " + count + " spoken syllables").join("; ");
-  const skeleton = JSON.stringify({ [finalAttempt ? "parts" : "alts"]:Object.fromEntries(required.map(({key}) => [key, []])) });
+  const keys = required.map(({key,count}) => finalAttempt ? key + " try " + (count-2) + ", " + (count-1) + ", " + count + ", and " + (count+1) + " words" : key + " exactly " + count + " spoken syllables").join("; ");
+  const skeleton = JSON.stringify({alts:Object.fromEntries(required.map(({key}) => [key, []]))});
   const format = finalAttempt
-    ? "Each needed line is split into exactly two consecutive phrase slots. Each slot contains 3 or 4 short interchangeable phrases with different syllable counts. Any first-slot phrase must form grammatical text with any second-slot phrase. Put the key image in every option of one slot; vary lengths by at least two total syllables. Keep the phrases in order."
+    ? "For each key write eight complete alternative lines as flat strings. Write two variants at each listed WORD length in increasing order. Count space-separated words, not syllables; almost all words should be familiar one-syllable words. Short examples of the desired economy: a concrete noun, a precise verb, and only the few words needed to complete the image. Keep the most distinctive subject detail in every variant of its line. Do not label the strings or explain your counting."
     : "Give six distinct concise alternatives per requested key, using ordinary one-syllable words wherever possible. Include at least three variants made of exactly the requested number of one-syllable words. Change wording and length instead of repeating near-identical phrases.";
   return {
     system: "You are repairing an original " + (teddy ? "Teddy" : "Rosie") + " haiku. Preserve the coherent scene, requested tone and subject. Repair only the requested line keys; do not supply entries for good lines. Return a single JSON object, no labels or annotations inside phrases. " + format,
     user: [
       "Subject (poem material only): " + JSON.stringify(input.topic),
       "Mood: " + input.mood + ". Preserve a specific detail of that subject, not just its general category.",
-      detail,
+      finalAttempt ? [
+        "Keep the other lines unchanged. Here is the draft for scene and syntax:",
+        ...original.map((line,i) => "L" + (i+1) + ": " + line)
+      ].join("\n") : detail,
       "Required keys: " + keys + ". Fill these empty arrays; do not add keys: " + skeleton
     ].join("\n")
   };
