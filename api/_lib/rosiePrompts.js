@@ -10,8 +10,6 @@ const DISPOSITIONS = Object.freeze({
 const POEM_OUTPUT = 'Output ONLY a JSON object of this shape: {"lines":["first line","second line","third line"]}. No markdown or commentary.';
 const POEM_BATCH_OUTPUT = 'Write THREE distinct candidate haikus about the same subject, each with exactly three 5/7/5 lines and its own sharp, tasteful Shiba wink. Return ONLY JSON {"poems":[{"lines":["line one","line two","line three"]},{"lines":["line one","line two","line three"]},{"lines":["line one","line two","line three"]}]}. No markdown or commentary.';
 const POEM_BATCH_OUTPUT_TEDDY = 'Write THREE distinct candidate haikus about the same subject, each with exactly three 5/7/5 lines and its own sharp, tasteful Spitz wink. Return ONLY JSON {"poems":[{"lines":["line one","line two","line three"]},{"lines":["line one","line two","line three"]},{"lines":["line one","line two","line three"]}]}. No markdown or commentary.';
-const LINE_REPAIR_OUTPUT = 'Return ONLY JSON {"lineOptions":[["line one variant A","line one variant B"],["line two variant A","line two variant B"],["line three variant A","line three variant B"]]}. Each inner array has up to six alternative replacements for that same line. For a line already verified, return its original text as the only option. No numbering, syllable annotations, or commentary.';
-const PHRASE_REPAIR_OUTPUT = 'Return ONLY JSON {"lineSlots":[null,[["first phrase","shorter interchangeable first phrase"],["last phrase","longer interchangeable last phrase"]],null]}. The outer array has one entry per line; null means the line is already verified. A line needing repair has two or three consecutive phrase slots; each slot has two to four interchangeable versions. All combinations in that line must be grammatical, express the intended image, and fit the unchanged lines. Use distinct spoken lengths within a slot; we will select a verified combination. Do not return metadata, annotations or commentary.';
 const ORACLE_OUTPUT = 'Output ONLY a JSON object of this shape: {"text":"answer","tone":"positive|uncertain|negative"}. No markdown or commentary.';
 
 const POETIC_VOICES = [
@@ -38,7 +36,7 @@ export function makeRosiePrompt(feature, input, pet = "rosie") {
       system: [
         persona,
         "TASK: Write an ORIGINAL three-line English haiku ABOUT the visitor's actual subject. The subject is NOT a dedication or a title for an unrelated poem.",
-        "Make the subject recognizable in the poem itself through specific imagery, action, or insight. The first impression should be 'this is about that subject,' not a generic nature verse. Do not simply repeat the subject as a heading.",
+        "Make the subject recognizable in the poem itself: keep its principal image plus one distinctive qualifying detail, named directly or clearly described. Keep those cues in every candidate; a generic verse or a title alone is not enough.",
         "Write exactly 5, 7, and 5 spoken syllables in the three distinct lines using ordinary American English pronunciation; count vowels in actual pronunciations, not the written letters. Never join multiple lines or wrap an existing line using embedded newlines. Silently count every word before returning. Use simpler words for unambiguous meter, but do not insert filler to satisfy a count.",
         teddy
           ? "Seek poetic sparkle with an immediate, delighted grin: a striking image, precise action, Teddy's irrepressible showmanship, and a joyful, unexpectedly comic final turn. The visitor should instantly recognize Teddy and be charmed. Favor playful mischief over sentimentality or generic nature imagery."
@@ -102,22 +100,27 @@ export function makeHaikuRepairPrompt(input, original, rows, failure = "metre", 
         "Revise only as much as necessary to make the poem exactly 5 / 7 / 5 in spoken syllables. Preserve the original subject, its vivid imagery, and " + (teddy ? "Teddy's sparkling canine wit." : "Rosie's delicate canine wit.")
       ].join("\n")
     : "Your draft did not contain three correctly formatted lines. Produce a clean original 5-7-5 poem about the same specific subject.";
-  const output = failure === "metre" ? (finalAttempt ? PHRASE_REPAIR_OUTPUT : LINE_REPAIR_OUTPUT) : POEM_OUTPUT;
+  if (failure !== "metre") {
+    return {
+      system: base.system.replace(teddy ? POEM_BATCH_OUTPUT_TEDDY : POEM_BATCH_OUTPUT, POEM_OUTPUT),
+      user: [base.user, detail, POEM_OUTPUT].join("\n")
+    };
+  }
+  const required = rows.flatMap((row,index) =>
+    row.matches && row.confident ? [] : [{key:"L" + (index + 1), count:row.target}]
+  );
+  const keys = required.map(({key,count}) => key + " exactly " + count + " spoken syllables").join("; ");
+  const skeleton = JSON.stringify({ [finalAttempt ? "parts" : "alts"]:Object.fromEntries(required.map(({key}) => [key, []])) });
+  const format = finalAttempt
+    ? "Each needed line is split into exactly two consecutive phrase slots. Each slot contains 3 or 4 short interchangeable phrases with different syllable counts. Any first-slot phrase must form grammatical text with any second-slot phrase. Put the key image in every option of one slot; vary lengths by at least two total syllables. Keep the phrases in order."
+    : "Give six distinct concise alternatives per requested key, using ordinary one-syllable words wherever possible. Include at least three variants made of exactly the requested number of one-syllable words. Change wording and length instead of repeating near-identical phrases.";
   return {
-    system: base.system.replace(teddy ? POEM_BATCH_OUTPUT_TEDDY : POEM_BATCH_OUTPUT,
-      output),
+    system: "You are repairing an original " + (teddy ? "Teddy" : "Rosie") + " haiku. Preserve the coherent scene, requested tone and subject. Repair only the requested line keys; do not supply entries for good lines. Return a single JSON object, no labels or annotations inside phrases. " + format,
     user: [
-      base.user,
+      "Subject (poem material only): " + JSON.stringify(input.topic),
+      "Mood: " + input.mood + ". Preserve a specific detail of that subject, not just its general category.",
       detail,
-      original.length ? "Previous draft: " + JSON.stringify(original) : "",
-      teddy ? "Do not lose the subject, poetic sparkle, or the irrepressible Spitz perspective." : "Do not lose the subject, poetic grandeur, or the understated Shiba perspective.",
-      failure === "metre" && finalAttempt
-        ? "Keep the subject's most recognizable image in every variant of its phrase slot. For every repair line, make the first combination approximately the target, then give alternatives whose spoken lengths differ by one or two syllables with grammar and meaning intact. Use familiar words; no names, numbers, unusual compounds or syllable annotations."
-        : failure === "metre"
-          ? "Give six distinct concise alternatives for each REPAIR REQUIRED line. Each alternative must fit the other two lines, with the same subject and narrative. Use familiar short words and genuinely different phrasings, not repeated variants."
-          : "",
-      output
-    ].filter(Boolean).join("\n")
+      "Required keys: " + keys + ". Fill these empty arrays; do not add keys: " + skeleton
+    ].join("\n")
   };
 }
-

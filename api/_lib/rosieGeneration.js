@@ -37,12 +37,14 @@ function repairWithLineOptions(output, draft) {
   const direct = output?.lineOptions;
   const slots = output?.lineSlots;
   if ((!Array.isArray(direct) || direct.length !== 3) &&
-      (!Array.isArray(slots) || slots.length !== 3)) return null;
+      (!Array.isArray(slots) || slots.length !== 3) && !output?.alts && !output?.parts) return null;
   const lines = draft.lines.slice();
   for (let i = 0; i < 3; i++) {
     const row = draft.meter.rows[i];
     if (row.matches && row.confident) continue;
-    const options = Array.isArray(direct?.[i]) ? direct[i].slice(0, 8) : [];
+    const key = `L${i + 1}`;
+    const candidates = output?.alts?.[key] ?? direct?.[i];
+    const options = Array.isArray(candidates) ? candidates.slice(0, 10) : [];
     for (const value of options) {
       if (typeof value !== "string") continue;
       const line = value.trim();
@@ -51,7 +53,7 @@ function repairWithLineOptions(output, draft) {
       if (assessment.matches && assessment.confident) { lines[i] = line; break; }
     }
     if (lines[i] === draft.lines[i]) {
-      const assembled = assembleMetricalLine(slots?.[i], row.target);
+      const assembled = assembleMetricalLine(output?.parts?.[key] ?? slots?.[i], row.target);
       if (assembled) lines[i] = assembled;
     }
   }
@@ -92,6 +94,13 @@ function assembleMetricalLine(spec, target) {
     return null;
   }
   return search(0, [], 0);
+}
+
+// Word overlap is a preference among verified poems, not a requirement
+// to echo the subject or reject a valid paraphrase.
+function recognizableWords(value) {
+  const small = new Set(["about","above","after","before","into","just","near","over","some","than","that","the","their","them","then","there","these","this","those","under","when","where","with","without","your"]);
+  return new Set((value.toLowerCase().match(/[a-z]{3,}/g) ?? []).filter(word => !small.has(word)));
 }
 
 function validateOracleContent(value) {
@@ -167,6 +176,7 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
         if (repaired) options.push(repaired);
         const candidateMeters = [];
         let usable = 0;
+        const verified = [];
         for (const option of options) {
           let lines;
           try { lines = validateHaikuContent(option); }
@@ -182,12 +192,18 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
           if (!best || verifiedRows > best.verifiedRows ||
               (verifiedRows === best.verifiedRows && (meter.score < best.meter.score ||
               (meter.score === best.meter.score && unknownWords < best.unknownWords)))) best = candidate;
-          if (meter.verified) { trace({attempt, schema:Object.keys(output ?? {}).filter(k=>["lines","lineOptions","lineSlots","poems"].includes(k)), candidateMeters, verified:true}); return {
-            lines, revised: attempt > 0, metre: "verified",
-            counts: meter.counts
-          }; }
+          if (meter.verified) verified.push({lines, revised:attempt > 0, metre:"verified", counts:meter.counts});
         }
-        trace({attempt, schema:Object.keys(output ?? {}).filter(k=>["lines","lineOptions","lineSlots","poems"].includes(k)), candidateMeters, repaired:!!repaired, slots:Array.isArray(output?.lineSlots)?output.lineSlots.map(row=>Array.isArray(row)?row.map(group=>Array.isArray(group)?group.length:-1):null):null});
+        trace({attempt,verified:verified.length,schema:Object.keys(output ?? {}).filter(k=>["lines","lineOptions","lineSlots","poems","alts","parts"].includes(k)),candidateMeters, keys:["L1","L2","L3"].map(k=>[k,Array.isArray(output?.alts?.[k])?output.alts[k].length:0,Array.isArray(output?.parts?.[k])?output.parts[k].map(a=>Array.isArray(a)?a.length:-1):[]])});
+        if (verified.length) {
+          const subjectWords = recognizableWords(input.topic);
+          const overlap = ({lines}) => {
+            const used = recognizableWords(lines.join(" "));
+            return [...subjectWords].filter(word => used.has(word)).length;
+          };
+          verified.sort((a,b) => overlap(b) - overlap(a));
+          return verified[0];
+        }
         if (!usable) throw new RosieAIError("invalid_poem");
       } catch (error) {
         if (!(error instanceof RosieAIError)) throw error;

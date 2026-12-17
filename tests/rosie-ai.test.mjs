@@ -319,7 +319,7 @@ test("line-level repair keeps verified lines and selects exact alternatives with
     const request = JSON.parse(options.body);
     if (calls === 2) {
       assert.match(request.messages[1].content, /VERIFIED: leave this line unchanged/);
-      assert.match(request.messages[1].content, /six distinct/);
+      assert.match(request.messages[0].content, /six distinct/);
     }
     const value = calls === 1
       ? {lines:["Bright stars crown the night","I look at the stars","Cheese waits on the plate"]}
@@ -382,11 +382,11 @@ for (const f of phraseRepairCases) {
       assert.equal(options.signal, sharedSignal, "one deadline covers all requests");
       assert.match(request.messages[1].content, new RegExp(f.topic, "i"));
       if (calls === 3) {
-        assert.match(request.messages[0].content, /lineSlots/);
+        assert.match(request.messages[0].content, /parts/);
         assert.doesNotMatch(request.messages[0].content, /Return ONLY JSON \{"lineOptions"/);
-        assert.match(request.messages[1].content, /recognizable image/);
+        assert.match(request.messages[1].content, /Required keys/);
       }
-      const value = [{lines:f.draft}, {lineOptions:f.wholeOptions}, {lineSlots:f.slots}][calls-1];
+      const value = [{lines:f.draft}, {lineOptions:f.wholeOptions}, {parts:Object.fromEntries(f.slots.flatMap((v,index)=>v?[[`L${index+1}`,v]]:[]))}][calls-1];
       return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(value)}}]})};
     };
     try {
