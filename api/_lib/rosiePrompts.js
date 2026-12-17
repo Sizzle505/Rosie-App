@@ -109,10 +109,14 @@ export function makeHaikuRepairPrompt(input, original, rows, failure = "metre", 
   const required = rows.flatMap((row,index) =>
     row.matches && row.confident ? [] : [{key:"L" + (index + 1), count:row.target}]
   );
-  const keys = required.map(({key,count}) => finalAttempt ? key + " try " + (count-2) + ", " + (count-1) + ", " + count + ", and " + (count+1) + " words" : key + " exactly " + count + " spoken syllables").join("; ");
-  const skeleton = JSON.stringify({alts:Object.fromEntries(required.map(({key}) => [key, []]))});
+  const keys = required.map(({key,count}) => finalAttempt
+    ? key + " is " + count + " syllables: " + key + "A is its opening phrase and " + key + "B is its closing phrase"
+    : key + " exactly " + count + " spoken syllables").join("; ");
+  const skeleton = finalAttempt
+    ? JSON.stringify({phrases:Object.fromEntries(required.flatMap(({key}) => [[key + "A",[]], [key + "B",[]]]))})
+    : JSON.stringify({alts:Object.fromEntries(required.map(({key}) => [key, []]))});
   const format = finalAttempt
-    ? "For each key write eight complete alternative lines as flat strings. Write two variants at each listed WORD length in increasing order. Count space-separated words, not syllables; almost all words should be familiar one-syllable words. Short examples of the desired economy: a concrete noun, a precise verb, and only the few words needed to complete the image. Keep the most distinctive subject detail in every variant of its line. Do not label the strings or explain your counting."
+    ? "Each key accepts four flat strings of different lengths. A keys have only opening phrases. B keys have only closing phrases. Every opening for a given line must join grammatically and meaningfully with every closing for that same line. Use different phrase lengths (typically one, two, three, and four familiar words). Keep the principal subject image in at least one unchanged line or in every variant of one of these slots. Do not write full lines in a slot, number the options or use nested arrays."
     : "Give six distinct concise alternatives per requested key, using ordinary one-syllable words wherever possible. Include at least three variants made of exactly the requested number of one-syllable words. Change wording and length instead of repeating near-identical phrases.";
   return {
     system: "You are repairing an original " + (teddy ? "Teddy" : "Rosie") + " haiku. Preserve the coherent scene, requested tone and subject. Repair only the requested line keys; do not supply entries for good lines. Return a single JSON object, no labels or annotations inside phrases. " + format,

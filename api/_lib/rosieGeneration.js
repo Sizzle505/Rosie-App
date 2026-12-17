@@ -32,19 +32,21 @@ export function validateHaikuContent(value) {
 }
 
 // Repair one coherent draft, preserving every already-verified line.
-function repairWithLineOptions(output, draft) {
+function repairWithLineOptions(output, draft, topic) {
   if (!draft) return null;
   const direct = output?.lineOptions;
   const slots = output?.lineSlots;
   if ((!Array.isArray(direct) || direct.length !== 3) &&
-      (!Array.isArray(slots) || slots.length !== 3) && !output?.alts && !output?.parts) return null;
+      (!Array.isArray(slots) || slots.length !== 3) && !output?.alts && !output?.parts && !output?.phrases) return null;
   const lines = draft.lines.slice();
+  const anchors = recognizableWords(topic);
   for (let i = 0; i < 3; i++) {
     const row = draft.meter.rows[i];
     if (row.matches && row.confident) continue;
     const key = `L${i + 1}`;
     const candidates = output?.alts?.[key] ?? direct?.[i];
     const options = Array.isArray(candidates) ? candidates.slice(0, 10) : [];
+    options.sort((a,b)=>anchorCount(b, anchors) - anchorCount(a, anchors));
     for (const value of options) {
       if (typeof value !== "string") continue;
       const line = value.trim();
@@ -53,7 +55,8 @@ function repairWithLineOptions(output, draft) {
       if (assessment.matches && assessment.confident) { lines[i] = line; break; }
     }
     if (lines[i] === draft.lines[i]) {
-      const assembled = assembleMetricalLine(output?.parts?.[key] ?? slots?.[i], row.target);
+      const paired = output?.phrases ? [output.phrases[key + 'A'], output.phrases[key + 'B']] : null;
+      const assembled = assembleMetricalLine(paired ?? output?.parts?.[key] ?? slots?.[i], row.target, anchors);
       if (assembled) lines[i] = assembled;
     }
   }
@@ -63,7 +66,7 @@ function repairWithLineOptions(output, draft) {
 // Interchangeable phrases are written for this specific line and subject by
 // the provider. Never splice across different lines or poems. Search the
 // small authored space before publishing an independently checked result.
-function assembleMetricalLine(spec, target) {
+function assembleMetricalLine(spec, target, anchors) {
   if (!Array.isArray(spec) || spec.length < 2 || spec.length > 4) return null;
   const slots = spec.map((choices) => {
     if (!Array.isArray(choices) || !choices.length || choices.length > 4) return null;
@@ -79,21 +82,22 @@ function assembleMetricalLine(spec, target) {
   if (slots.some((slot) => !slot?.length)) return null;
 
   // Four slots with four choices bound this to 256 complete candidates.
+  let best = null;
+  let bestScore = -1;
   function search(i, parts, minimum) {
-    if (minimum > target) return null;
+    if (minimum > target) return;
     if (i === slots.length) {
       const line = parts.join(" ");
-      if (line.length > 70) return null;
+      if (line.length > 70) return;
       const check = lineSyllableAssessment(line, target);
-      return check.confident && check.matches ? line : null;
+      const score = anchorCount(line, anchors);
+      if (check.confident && check.matches && score > bestScore) { best = line; bestScore = score; }
+      return;
     }
-    for (const option of slots[i]) {
-      const match = search(i + 1, [...parts, option.phrase], minimum + option.min);
-      if (match) return match;
-    }
-    return null;
+    for (const option of slots[i]) search(i + 1, [...parts, option.phrase], minimum + option.min);
   }
-  return search(0, [], 0);
+  search(0, [], 0);
+  return best;
 }
 
 // Word overlap is a preference among verified poems, not a requirement
@@ -101,6 +105,12 @@ function assembleMetricalLine(spec, target) {
 function recognizableWords(value) {
   const small = new Set(["about","above","after","before","into","just","near","over","some","than","that","the","their","them","then","there","these","this","those","under","when","where","with","without","your"]);
   return new Set((value.toLowerCase().match(/[a-z]{3,}/g) ?? []).filter(word => !small.has(word)));
+}
+
+function anchorCount(line, anchors) {
+  if (typeof line !== "string") return 0;
+  const words = recognizableWords(line);
+  return [...anchors].filter(word => words.has(word)).length;
 }
 
 function validateOracleContent(value) {
@@ -172,10 +182,9 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
           maxTokens: attempt === 0 ? 1150 : 1650
         });
         const options = Array.isArray(output?.poems) ? output.poems.slice(0, 6) : [output];
-        const repaired = repairWithLineOptions(output, best);
+        const repaired = repairWithLineOptions(output, best, input.topic);
         if (repaired) options.push(repaired);
-        const candidateMeters = [];
-        let usable = 0;
+        const candidateMeters = []; let usable = 0;
         const verified = [];
         for (const option of options) {
           let lines;
@@ -194,7 +203,7 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
               (meter.score === best.meter.score && unknownWords < best.unknownWords)))) best = candidate;
           if (meter.verified) verified.push({lines, revised:attempt > 0, metre:"verified", counts:meter.counts});
         }
-        trace({attempt,verified:verified.length,schema:Object.keys(output ?? {}).filter(k=>["lines","lineOptions","lineSlots","poems","alts","parts"].includes(k)),candidateMeters, keys:["L1","L2","L3"].map((k,i)=>[k,Array.isArray(output?.alts?.[k])?output.alts[k].slice(0,10).flatMap(value=>typeof value==="string"?[lineSyllableAssessment(value,[5,7,5][i]).count]:[]):[]])});
+        trace({attempt,verified:verified.length,schema:Object.keys(output ?? {}).filter(k=>["lines","lineOptions","lineSlots","poems","alts","parts","phrases"].includes(k)),candidateMeters, keys:["L1A","L1B","L2A","L2B","L3A","L3B"].map((k,i)=>[k,Array.isArray(output?.phrases?.[k])?output.phrases[k].slice(0,5).flatMap(value=>typeof value==="string"?[lineSyllableAssessment(value,[5,5,7,7,5,5][i]).count]:[]):[]])});
         if (verified.length) {
           const subjectWords = recognizableWords(input.topic);
           const overlap = ({lines}) => {
