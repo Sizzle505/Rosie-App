@@ -489,7 +489,7 @@ test("two words from the detail cannot replace the main noun in a simple scene",
 test("scene agreement rejects the three live grammatical regressions before checking metre",()=>{
  const regressions=[
    ["The pond","rise in the silence","The pond rises in the silence"],
-   ["Stormy sky","patter","The stormy sky patters"],
+   ["Stormy sky","patter","The stormy sky may patter"],
    ["The tin roof","sway in the dark","The tin roof sways in the dark"]
  ];
  for(const [subject,verb,expected] of regressions){

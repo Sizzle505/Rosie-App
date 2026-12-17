@@ -194,7 +194,8 @@ function verbStems(word) {
   ]) {
     if(option && thirdPerson(option) === word && pronunciationOptions(option).known) base.add(option);
   }
-  if (base.size === 0 && pronunciationOptions(word).known && pronunciationOptions(thirdPerson(word)).known) base.add(word);
+  if (base.size === 0 && pronunciationOptions(word).known &&
+      (pronunciationOptions(thirdPerson(word)).known || !/(?:ing|ed|en)$/.test(word))) base.add(word);
   return [...base];
 }
 
@@ -237,7 +238,7 @@ export function agreeScenePredicate(noun, raw, isTurn = false) {
   const stems = verbStems(head);
   const scope = described.number;
   const options = new Set(stems.map(stem => modal ? modal+stem
-    : scope === "singular" ? thirdPerson(stem)
+    : scope === "singular" ? (pronunciationOptions(thirdPerson(stem)).known ? thirdPerson(stem) : "may "+stem)
     : scope === "plural" && stem==="be" ? "are"
     : isTurn && stem==="be" && /^I$/i.test(noun) ? "am"
     : scope === "unknown" ? "may "+stem : stem));
