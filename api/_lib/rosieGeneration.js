@@ -3,7 +3,7 @@ import { makeHaikuRepairPrompt, makeHaikuScenePrompt, makeRosiePrompt } from "./
 const ENDPOINT = "https://api.venice.ai/api/v1/chat/completions";
 const MODEL = "olafangensan-glm-4.7-flash-heretic";
 // Use the pronunciation dictionary, never a count of written vowel groups.
-import { assessHaikuMeter, lineSyllableAssessment } from "./rosieMeter.js";
+import { assessHaikuMeter, lineSyllableAssessment, pronunciationOptions } from "./rosieMeter.js";
 
 export function estimateSyllables(line) {
   return lineSyllableAssessment(line, 5).count;
@@ -167,6 +167,85 @@ function literalSceneNouns(topic) {
   return [noun(split[1]),noun(split[2])];
 }
 
+const MODALS = new Set(["can","could","may","might","must","shall","should","will","would"]);
+const IRREGULAR_VERBS = new Map([["be", "is"],["have", "has"],["do", "does"],["go", "goes"]]);
+const TO_BASE = new Map([["am","be"],["are","be"],...Array.from(IRREGULAR_VERBS, ([stem, third]) => [third, stem])]);
+const IRREGULAR_PLURALS = new Set(["people","children","men","women","teeth","feet","mice","geese","oxen"]);
+const NUMBER_AMBIGUOUS = new Set(["deer","fish","sheep","series","species","means","headquarters","police","cattle"]);
+const BARE_MASS_NOUNS = new Set(["rain","snow","hail","wind","light","sunlight","silence","ice","mist","fog","water","thunder","cheese","grass","dust","sand","lightning","steam","smoke","air"]);
+const NUMBER_NEUTRAL_SUBJECT = /^(?:the|some|any|no|my|your|his|her|its|our|their|each|every|one|two|three|four|five|both|all|several|many|a|an|this|that|these|those)\b/i;
+
+function thirdPerson(word) {
+  if(IRREGULAR_VERBS.has(word)) return IRREGULAR_VERBS.get(word);
+  if(/[^aeiou]y$/.test(word)) return word.slice(0,-1)+"ies";
+  if(/(?:s|sh|ch|x|z|o)$/.test(word)) return word+"es";
+  return word+"s";
+}
+
+// Infer a bare stem only when the word and its inflection are in the
+// pronunciation lexicon. Never manufacture an unverified inflection.
+function verbStems(word) {
+  if (TO_BASE.has(word)) return [TO_BASE.get(word)];
+  const base = new Set();
+  for(const option of [
+    word.endsWith("ies") ? word.slice(0,-3)+"y" : "",
+    word.endsWith("es") ? word.slice(0,-2) : "",
+    word.endsWith("s") ? word.slice(0,-1) : "",
+  ]) {
+    if(option && thirdPerson(option) === word && pronunciationOptions(option).known) base.add(option);
+  }
+  if (base.size === 0 && pronunciationOptions(word).known && pronunciationOptions(thirdPerson(word)).known) base.add(word);
+  return [...base];
+}
+
+function describeSubject(raw) {
+  const words = raw.trim().split(/ +/);
+  const first = words[0]?.toLowerCase(), head = words.at(-1)?.toLowerCase();
+  if (!head || !/^[a-z'-]+$/i.test(head) || words.length>5 ||
+      /\b(?:and|or|but|than|is|was|were|are|seems|who|that is)\b/i.test(raw)) return null;
+  const single = /^(?:a|an|this|that|each|every|one)$/i.test(first);
+  const multiple = /^(?:these|those|two|three|four|five|both|several|many)$/i.test(first);
+  if(single && IRREGULAR_PLURALS.has(head)) return null;
+  const marked = single ? "singular" : multiple || IRREGULAR_PLURALS.has(head) ? "plural" : null;
+  const known = pronunciationOptions(head).known;
+  const uncertain = !known || NUMBER_AMBIGUOUS.has(head) || (/s$/.test(head) && !/ss$/.test(head)) ||
+    /\b(?:of|with|near|on|in|under|by)\b/i.test(raw);
+  let subject = raw;
+  const title = words.every(word=>/^[A-Z][a-z]+$/.test(word)) && /^(?:[A-Z][a-z]+ ){1,}[A-Z][a-z]+$/.test(raw);
+  if(!NUMBER_NEUTRAL_SUBJECT.test(raw) && !BARE_MASS_NOUNS.has(head) && !title) {
+    subject = "the " + raw[0].toLowerCase()+raw.slice(1);
+  }
+  return {subject, number:marked ?? (uncertain ? "unknown" : "singular")};
+}
+
+// No POS model can certify arbitrary verse. Here each provider slot is
+// contractually a short noun phrase or a bare present action; reject shapes
+// outside that contract instead of joining an uninflected action blindly.
+export function agreeScenePredicate(noun, raw, isTurn = false) {
+  const described = isTurn ? {subject:noun, number:"base"} : describeSubject(noun);
+  if (!described) return null;
+  const match = raw.trim().match(/^([a-z]+)(?: +(.+))?$/i);
+  if(!match) return null;
+  let head = match[1].toLowerCase(), suffix = match[2] ?? "";
+  let modal = "";
+  if(MODALS.has(head)){
+    if(isTurn && (!noun || noun.includes(" "))) return null;
+    const next=suffix.match(/^([a-z]+)(?: +(.+))?$/i);
+    if(!next) return null;
+    modal=head+" "; head=next[1].toLowerCase(); suffix=next[2] ?? "";
+  }
+  const stems = verbStems(head);
+  const scope = described.number;
+  const options = new Set(stems.map(stem => modal ? modal+stem
+    : scope === "singular" ? thirdPerson(stem)
+    : scope === "plural" && stem==="be" ? "are"
+    : isTurn && stem==="be" && /^I$/i.test(noun) ? "am"
+    : scope === "unknown" ? "may "+stem : stem));
+  if(options.size!==1) return null;
+  const normalized = [...options][0];
+  return {subject:described.subject,predicate:[normalized,suffix].filter(Boolean).join(" ")};
+}
+
 function composeScene(scene, topic) {
   if (!scene || typeof scene !== "object") return null;
   const options = (key) => Array.isArray(scene[key]) ? [...new Set(scene[key].slice(0,8)
@@ -181,9 +260,11 @@ function composeScene(scene, topic) {
   function variantBank(nouns, verbs, tails, target, canAddTiming = false, isTurn = false) {
     const found = new Map();
     for (const noun of nouns) for (const verb of verbs) for (const tail of ["",...tails]) {
-      const timing = canAddTiming && !/^(?:now|still|already)\b/i.test(verb) ? ["","still","now"] : [""];
+      const agreed = agreeScenePredicate(noun,verb,isTurn);
+      if(!agreed) continue;
+      const timing = canAddTiming && !/^(?:now|still|already|can|may|will)\b/i.test(agreed.predicate) ? ["","still","now"] : [""];
       for (const tag of timing) {
-        const full = [noun,tag,verb,tail].filter(Boolean).join(" ");
+        const full = [agreed.subject,tag,agreed.predicate,tail].filter(Boolean).join(" ");
         const possible = isTurn ? [...new Set([full,full
           .replace(/^I am /i,"I'm ")
           .replace(/^I will /i,"I'll ")

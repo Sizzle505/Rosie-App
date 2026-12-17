@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import handler from "../api/rosie-ai.js";
+import { agreeScenePredicate } from "../api/_lib/rosieGeneration.js";
 import { relevantRosieBackground, rosiePersonaFor, ROSIE_BACKGROUND } from "../api/_lib/rosiePersona.js";
 import { makeRosiePrompt } from "../api/_lib/rosiePrompts.js";
 import { assessHaikuMeter, pronunciationOptions, lineSyllableAssessment } from "../api/_lib/rosieMeter.js";
@@ -483,4 +484,28 @@ test("two words from the detail cannot replace the main noun in a simple scene",
    if(key===undefined)delete process.env.VENICE_API_KEY;else process.env.VENICE_API_KEY=key;
    globalThis.fetch=originalFetch;
  }
+});
+
+test("scene agreement rejects the three live grammatical regressions before checking metre",()=>{
+ const regressions=[
+   ["The pond","rise in the silence","The pond rises in the silence"],
+   ["Stormy sky","patter","The stormy sky patters"],
+   ["The tin roof","sway in the dark","The tin roof sways in the dark"]
+ ];
+ for(const [subject,verb,expected] of regressions){
+   const result=agreeScenePredicate(subject,verb);
+   assert.equal([result?.subject,result?.predicate].join(" "),expected);
+ }
+ assert.equal(agreeScenePredicate("These clouds","drifts").predicate,"drift");
+ assert.equal(agreeScenePredicate("The child","tries").predicate,"tries");
+ assert.equal(agreeScenePredicate("The child","try").predicate,"tries");
+ assert.equal(agreeScenePredicate("The clouds","sway").predicate,"may sway");
+ assert.equal(agreeScenePredicate("The rain","sway").predicate,"sways");
+ assert.equal(agreeScenePredicate("I","sways",true).predicate,"sway");
+ assert.equal(agreeScenePredicate("The kite","can rises").predicate,"can rise");
+ assert.equal(agreeScenePredicate("I can","may sway",true),null);
+ assert.equal(agreeScenePredicate("","may sway",true),null);
+ assert.equal(agreeScenePredicate("The kite and the pond","sway"),null);
+ assert.equal(agreeScenePredicate("The kite","not-a-verb"),null);
+ assert.equal(agreeScenePredicate("The kite","zzrrps"),null);
 });
