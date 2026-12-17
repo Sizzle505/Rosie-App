@@ -138,6 +138,27 @@ function anchorCount(line, anchors) {
     [...words].some(used => used.length>=5 && used.length+1<word.length && word.startsWith(used))).length;
 }
 
+// Reuse literal noun phrases only when a plain prompt has an obvious
+// "image [preposition] detail" structure. The action still comes from the model.
+function literalSceneNouns(topic) {
+  const split = topic.trim().replace(/[.!?]+$/,"").match(/^([a-z' -]{1,34})\s+(?:above|across|along|at|beside|beneath|by|in|near|on|over|under)\s+([a-z' -]{1,34})$/i);
+  if (!split) return [[],[]];
+  function noun(phrase) {
+    const weather = phrase.match(/^(rain|snow|hail)(?: (?:falls|fell|drifts))?$/i);
+    if (weather) return [weather[1].toLowerCase()];
+    const article = phrase.match(/^(?:a|an|the) +([a-z]+(?: +[a-z]+){0,2})$/i);
+    if (!article) return [];
+    const rest = article[1].toLowerCase();
+    // Reject verbs/conjuncts or token strings outside a short singular noun span.
+    if (/\b(?:and|or|is|was|are|were|be|to|not|has|had|can|will|could|should|might|does|fell|falls|sits|looks|goes)\b/.test(rest)) return [];
+    const words = rest.split(/ +/);
+    const head = words.at(-1);
+    if (head.endsWith("s") && !/ss$/.test(head)) return [];
+    return [...new Set(["the " + rest, "the " + head])];
+  }
+  return [noun(split[1]),noun(split[2])];
+}
+
 function composeScene(scene, topic) {
   if (!scene || typeof scene !== "object") return null;
   const options = (key) => Array.isArray(scene[key]) ? [...new Set(scene[key].slice(0,8)
@@ -145,23 +166,27 @@ function composeScene(scene, topic) {
     .filter(x=>x.length > 0 && x.length <= 42 && /^[a-zA-Z'’ -]+$/.test(x)))]:[];
   const anchors = topicConcepts(topic);
   if (!anchors.size) return null;
-  function variantBank(nouns, verbs, tails, target) {
+  function variantBank(nouns, verbs, tails, target, canAddTiming = false) {
     const found = new Map();
     for (const noun of nouns) for (const verb of verbs) for (const tail of ["",...tails]) {
-      const line = [noun,verb,tail].filter(Boolean).join(" ");
-      if (line.length > 70 || found.has(line.toLowerCase())) continue;
-      const row = lineSyllableAssessment(line,target);
-      if (row.matches && row.confident)
-        found.set(line.toLowerCase(), line[0].toUpperCase()+line.slice(1));
+      const timing = canAddTiming && !/^(?:now|still|already)\b/i.test(verb) ? ["","still","now"] : [""];
+      for (const tag of timing) {
+        const line = [noun,tag,verb,tail].filter(Boolean).join(" ");
+        if (line.length > 70 || found.has(line.toLowerCase())) continue;
+        const row = lineSyllableAssessment(line,target);
+        if (row.matches && row.confident)
+          found.set(line.toLowerCase(), {line:line[0].toUpperCase()+line.slice(1),added:tag!==""});
+      }
     }
-    return [...found.values()].sort((a,b)=>anchorCount(b,anchors)-anchorCount(a,anchors)).slice(0,18);
+    return [...found.values()].sort((a,b)=>anchorCount(b.line,anchors)-anchorCount(a.line,anchors) || Number(a.added)-Number(b.added)).slice(0,24).map(x=>x.line);
   }
-  const a = variantBank(options("image"),options("move"),options("place"),5);
-  const b = variantBank(options("detail"),options("stir"),options("moment"),7);
-  const c = variantBank(["I"],options("turn"),options("end"),5);
+  const [literalImage,literalDetail] = literalSceneNouns(topic);
+  const a = variantBank([...options("image"),...literalImage],options("move"),options("place"),5,true);
+  const b = variantBank([...options("detail"),...literalDetail],options("stir"),options("moment"),7,true);
+  const c = variantBank(["I"],options("turn"),options("end"),5,true);
   if (process.env.VERCEL_ENV === "preview" && process.env.HAIKU_SCENE_FIRST_SMOKE === "1") {
     const roles = ["image","move","place","detail","stir","moment","turn","end"];
-    console.log("HAIKU_SCENE_COUNTS " + JSON.stringify({roles:roles.map(k=>[k,options(k).length]), banks:[a.length,b.length,c.length],anchors:anchors.size}));
+    console.log("HAIKU_SCENE_COUNTS " + JSON.stringify({roles:roles.map(k=>[k,options(k).length]), banks:[a.length,b.length,c.length],anchors:anchors.size,literalNouns:[literalImage.length,literalDetail.length],presentInBanks:[...anchors].map(word=>[a,b,c].map(bank=>bank.some(line=>recognizableWords(line).has(word))))}));
   }
   let best = null, bestScore = -Infinity;
   for(const x of a) for(const y of b) for(const z of c) {
