@@ -45,11 +45,9 @@ function repairWithLineOptions(output, draft, topic) {
     if (row.matches && row.confident) continue;
     const key = `L${i + 1}`;
     const candidates = output?.alts?.[key] ?? direct?.[i];
-    const options = Array.isArray(candidates) ? candidates.slice(0, 10) : [];
+    const options = Array.isArray(candidates) ? candidates.slice(0, 10).flatMap(value => optionalLineVersions(value, anchors)) : [];
     options.sort((a,b)=>anchorCount(b, anchors) - anchorCount(a, anchors));
-    for (const value of options) {
-      if (typeof value !== "string") continue;
-      const line = value.trim();
+    for (const line of options) {
       if (line.length < 3 || line.length > 70 || /[\r\n<>]/.test(line)) continue;
       const assessment = lineSyllableAssessment(line, row.target);
       if (assessment.matches && assessment.confident) { lines[i] = line; break; }
@@ -66,6 +64,27 @@ function repairWithLineOptions(output, draft, topic) {
 // Interchangeable phrases are written for this specific line and subject by
 // the provider. Never splice across different lines or poems. Search the
 // small authored space before publishing an independently checked result.
+function optionalLineVersions(value, anchors) {
+  if (typeof value !== "string" || value.length > 125 || /[\r\n<>]/.test(value)) return [];
+  const line = value.trim();
+  if (!/[\[\]]/.test(line)) return [line];
+  const parts = line.split(/(\[[^\[\]]{1,38}\])/g);
+  const optional = parts.filter((_, i) => i % 2 === 1);
+  if (optional.length === 0 || optional.length > 3 ||
+      parts.some((text,i)=>i % 2 === 0 && /[\[\]]/.test(text))) return [];
+  let variants = [""];
+  for (const [i,part] of parts.entries()) {
+    if (i % 2 === 0) {
+      variants = variants.map(text => text + part);
+    } else {
+      const term = part.slice(1,-1).trim();
+      if (!term || !/^[a-z'’ -]+$/i.test(term)) return [];
+      variants = variants.flatMap(text => anchorCount(term, anchors) ? [text + term] : [text + term, text]);
+    }
+  }
+  return variants.map(text=>text.replace(/\s+/g," ").replace(/\s+([,.?!;:])/g,"$1").trim());
+}
+
 function assembleMetricalLine(spec, target, anchors) {
   if (!Array.isArray(spec) || spec.length < 2 || spec.length > 4) return null;
   const slots = spec.map((choices) => {
@@ -164,8 +183,6 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
       return validateOracleContent(await complete({ key, feature, prompt: firstPrompt, signal: controller.signal }));
     }
 
-    const diag = process.env.VERCEL_ENV === "preview" && process.env.HAIKU_PRIVATE_SMOKE_DIAGNOSTICS === "1";
-    const trace = (value) => { if (diag) console.log("HAIKU_DIAGNOSTIC " + JSON.stringify({pet, variation:input.variation, ...value})); };
     let best = null;
     let lastFormatError = null;
 
@@ -184,7 +201,7 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
         const options = Array.isArray(output?.poems) ? output.poems.slice(0, 6) : [output];
         const repaired = repairWithLineOptions(output, best, input.topic);
         if (repaired) options.push(repaired);
-        const candidateMeters = []; let usable = 0;
+        let usable = 0;
         const verified = [];
         for (const option of options) {
           let lines;
@@ -194,7 +211,6 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
           const meter = meterAssessment(lines);
           const unknownWords = meter.rows.reduce((sum, row) => sum + row.words.filter(word => !word.known).length, 0);
           const verifiedRows = meter.rows.filter(row => row.matches && row.confident).length;
-          if (diag) candidateMeters.push(meter.rows.map(row=>({n:row.count,u:row.words.filter(x=>!x.known).length})));
           const candidate = { lines, meter, attempt, unknownWords, verifiedRows };
           // Prefer a dictionary-verifiable draft on equal metrical distance,
           // so a name with guessed syllables cannot trap every repair attempt.
@@ -203,7 +219,6 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
               (meter.score === best.meter.score && unknownWords < best.unknownWords)))) best = candidate;
           if (meter.verified) verified.push({lines, revised:attempt > 0, metre:"verified", counts:meter.counts});
         }
-        trace({attempt,verified:verified.length,schema:Object.keys(output ?? {}).filter(k=>["lines","lineOptions","lineSlots","poems","alts","parts","phrases"].includes(k)),candidateMeters, keys:["L1A","L1B","L2A","L2B","L3A","L3B"].map((k,i)=>[k,Array.isArray(output?.phrases?.[k])?output.phrases[k].slice(0,5).flatMap(value=>typeof value==="string"?[lineSyllableAssessment(value,[5,5,7,7,5,5][i]).count]:[]):[]])});
         if (verified.length) {
           const subjectWords = recognizableWords(input.topic);
           const overlap = ({lines}) => {
@@ -220,7 +235,6 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
           if (!best) throw error;
           break;
         }
-        trace({attempt,error:error.code});
         lastFormatError = error;
         // Best poem survives a malformed revision; don't lose an original.
       }

@@ -109,14 +109,10 @@ export function makeHaikuRepairPrompt(input, original, rows, failure = "metre", 
   const required = rows.flatMap((row,index) =>
     row.matches && row.confident ? [] : [{key:"L" + (index + 1), count:row.target}]
   );
-  const keys = required.map(({key,count}) => finalAttempt
-    ? key + " is " + count + " syllables: " + key + "A is its opening phrase and " + key + "B is its closing phrase"
-    : key + " exactly " + count + " spoken syllables").join("; ");
-  const skeleton = finalAttempt
-    ? JSON.stringify({phrases:Object.fromEntries(required.flatMap(({key}) => [[key + "A",[]], [key + "B",[]]]))})
-    : JSON.stringify({alts:Object.fromEntries(required.map(({key}) => [key, []]))});
+  const keys = required.map(({key,count}) => key + " target " + count + " spoken syllables").join("; ");
+  const skeleton = JSON.stringify({alts:Object.fromEntries(required.map(({key}) => [key, []]))});
   const format = finalAttempt
-    ? "Each key accepts four flat strings of different lengths. A keys have only opening phrases. B keys have only closing phrases. Every opening for a given line must join grammatically and meaningfully with every closing for that same line. Use different phrase lengths (typically one, two, three, and four familiar words). Keep the principal subject image in at least one unchanged line or in every variant of one of these slots. Do not write full lines in a slot, number the options or use nested arrays."
+    ? "For each key give six full alternatives as flat strings. In each alternative, use square brackets around one to three OPTIONAL modifiers or intensifiers, like 'Clouds drift [slowly] past the moon'. The line must mean the same thing and remain grammatical with any optional phrase left out. Keep grammatical subjects, verbs and concrete prompt details outside brackets. Base lines should be very short (3 or 4 words for a five-syllable line, 5 or 6 words for a seven-syllable line); optional modifiers give the meter checker room to choose. Keep each alternative rooted in the scene."
     : "Give six distinct concise alternatives per requested key, using ordinary one-syllable words wherever possible. Include at least three variants made of exactly the requested number of one-syllable words. Change wording and length instead of repeating near-identical phrases.";
   return {
     system: "You are repairing an original " + (teddy ? "Teddy" : "Rosie") + " haiku. Preserve the coherent scene, requested tone and subject. Repair only the requested line keys; do not supply entries for good lines. Return a single JSON object, no labels or annotations inside phrases. " + format,
