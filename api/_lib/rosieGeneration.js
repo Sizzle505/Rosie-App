@@ -169,16 +169,22 @@ function composeScene(scene, topic) {
   // Never attach the visitor's nouns to an unrelated provider scene.
   const generated = ["image","move","place","detail","stir","moment","turn","end"].flatMap(options).join(" ");
   if (!anchorCount(generated,anchors)) return null;
-  function variantBank(nouns, verbs, tails, target, canAddTiming = false) {
+  function variantBank(nouns, verbs, tails, target, canAddTiming = false, isTurn = false) {
     const found = new Map();
     for (const noun of nouns) for (const verb of verbs) for (const tail of ["",...tails]) {
       const timing = canAddTiming && !/^(?:now|still|already)\b/i.test(verb) ? ["","still","now"] : [""];
       for (const tag of timing) {
-        const line = [noun,tag,verb,tail].filter(Boolean).join(" ");
-        if (line.length > 70 || found.has(line.toLowerCase())) continue;
-        const row = lineSyllableAssessment(line,target);
-        if (row.matches && row.confident)
-          found.set(line.toLowerCase(), {line:line[0].toUpperCase()+line.slice(1),added:tag!==""});
+        const full = [noun,tag,verb,tail].filter(Boolean).join(" ");
+        const possible = isTurn ? [...new Set([full,full
+          .replace(/^I am /i,"I'm ")
+          .replace(/^I will /i,"I'll ")
+          .replace(/^I would /i,"I'd ")])] : [full];
+        for (const line of possible) {
+          if (!line || line.length > 70 || found.has(line.toLowerCase())) continue;
+          const row = lineSyllableAssessment(line,target);
+          if (row.matches && row.confident)
+            found.set(line.toLowerCase(), {line:line[0].toUpperCase()+line.slice(1),added:tag!=="" || (isTurn && noun!=="I")});
+        }
       }
     }
     return [...found.values()].sort((a,b)=>anchorCount(b.line,anchors)-anchorCount(a.line,anchors) || Number(a.added)-Number(b.added)).slice(0,24).map(x=>x.line);
@@ -186,7 +192,8 @@ function composeScene(scene, topic) {
   const [literalImage,literalDetail] = literalSceneNouns(topic);
   const a = variantBank([...options("image"),...literalImage],options("move"),options("place"),5,true);
   const b = variantBank([...options("detail"),...literalDetail],options("stir"),options("moment"),7,true);
-  const c = variantBank(["I"],options("turn"),options("end"),5,true);
+  const authoredTurn = options("turn").map(verb=>verb.replace(/^I +/i,""));
+  const c = variantBank(["I","I can","I may","I will",""],authoredTurn,options("end"),5,true,true);
   if (process.env.VERCEL_ENV === "preview" && process.env.HAIKU_SCENE_FIRST_SMOKE === "1") {
     const roles = ["image","move","place","detail","stir","moment","turn","end"];
     console.log("HAIKU_SCENE_COUNTS " + JSON.stringify({roles:roles.map(k=>[k,options(k).length]), banks:[a.length,b.length,c.length],anchors:anchors.size,literalNouns:[literalImage.length,literalDetail.length],presentInBanks:[...anchors].map(word=>[a,b,c].map(bank=>bank.some(line=>recognizableWords(line).has(word))))}));
@@ -201,7 +208,8 @@ function composeScene(scene, topic) {
     const separate=[...anchors].filter(anchor=>lines.filter(l=>recognizableWords(l).has(anchor)).length===1).length;
     const common=[...recognizableWords(x)].filter(word=>recognizableWords(y).has(word)).length;
     const filler = (joined.match(/\b(?:still|now)\b/gi) ?? []).length;
-    const score=10*count+separate-common-4*filler;
+    const closingStyleCost = /^I (?:can|may|will) /i.test(z) ? 1 : /^I(?:\s|['’])/i.test(z) ? 0 : 2;
+    const score=10*count+separate-common-4*filler-closingStyleCost;
     if(score>bestScore){bestScore=score;best=lines;}
   }
   return best;
