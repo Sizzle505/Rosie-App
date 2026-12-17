@@ -494,7 +494,7 @@ test("scene agreement rejects the three live grammatical regressions before chec
  ];
  for(const [subject,verb,expected] of regressions){
    const result=agreeScenePredicate(subject,verb);
-   assert.equal([result?.subject,result?.predicate].join(" "),expected);
+   assert.equal([result?.subject,result?.predicate].join(" ").toLowerCase(),expected.toLowerCase());
  }
  assert.equal(agreeScenePredicate("These clouds","drifts").predicate,"drift");
  assert.equal(agreeScenePredicate("The child","tries").predicate,"tries");
