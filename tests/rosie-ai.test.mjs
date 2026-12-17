@@ -47,7 +47,7 @@ test("haiku and oracle keep input details and return bounded parsed output", asy
   globalThis.fetch = async (_url, init) => {
     const body = JSON.parse(init.body);
     providerBodies.push(body);
-    const text = body.messages[0].content.includes("haiku")
+    const text = body.messages[0].content.includes("Invent fresh English fragments")
       ? JSON.stringify({ lines: ["Thunder shakes the pines", "Rosie sleeps beside the fire", "Rain fades into dawn"] })
       : JSON.stringify({ text: "Yes, take the trip. Even a Shiba knows a good adventure when she sniffs one.", tone: "positive" });
     return { ok: true, json: async () => ({ choices: [{ message: { content: text } }] }) };
@@ -230,20 +230,20 @@ test("phonetic repair tells Venice the line and spoken syllable counts", async (
   globalThis.fetch = async (_url, opts) => {
     const request = JSON.parse(opts.body);
     calls.push(request);
-    const poem = calls.length === 1
+    const poem = calls.length < 3
       ? { lines: ["One", "Far far", "Night"] }
       : { lines: ["Bright stars crown the night", "My nose finds the hidden path", "Cheese waits on the plate"] };
     return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(poem) } }] }) };
   };
   try {
-    const result = await invoke({ feature: "haiku", topic: "Rosie under the stars", mood: "zen", variation: 2 });
+    const result = await invoke({ feature: "haiku", topic: "Bright stars", mood: "zen", variation: 2 });
     assert.equal(result.code, 200);
     assert.equal(result.payload.metre, "verified");
     assert.equal(result.payload.revised, true);
-    assert.equal(calls.length, 2);
-    assert.match(calls[1].messages[1].content, /phonetic syllable counts/i);
-    assert.match(calls[1].messages[1].content, /TARGET 5/);
-    assert.match(calls[1].messages[1].content, /Rosie under the stars/);
+    assert.equal(calls.length, 3);
+    assert.match(calls[2].messages[1].content, /phonetic syllable counts/i);
+    assert.match(calls[2].messages[1].content, /TARGET 5/);
+    assert.match(calls[2].messages[1].content, /Bright stars/);
   } finally {
     if (oldKey === undefined) delete process.env.VENICE_API_KEY;
     else process.env.VENICE_API_KEY = oldKey;
@@ -265,6 +265,7 @@ test("choose a verified 5-7-5 haiku from several creative candidates without an 
   globalThis.fetch = async (_url, options) => {
     requests++;
     const body = JSON.parse(options.body);
+    if (requests === 1) return {ok:true,json:async()=>({choices:[{message:{content:"{}"}}]})};
     assert.match(body.messages[0].content, /THREE distinct candidate haikus/);
     return {
       ok: true,
@@ -274,7 +275,7 @@ test("choose a verified 5-7-5 haiku from several creative candidates without an 
             content: JSON.stringify({
               poems: [
                 { lines: ["A rich warm scent floats in", "on wooden floor", "I claim this golden hour"] },
-                { lines: ["Bright stars crown the night", "My nose finds the hidden path", "Cheese waits on the plate"] },
+                { lines: ["Hot toast crowns my plate", "My nose finds the breakfast feast", "I claim the first bite"] },
                 { lines: ["One", "The sun", "Two"] }
               ]
             })
@@ -289,8 +290,8 @@ test("choose a verified 5-7-5 haiku from several creative candidates without an 
     assert.equal(response.payload.metre, "verified");
     assert.deepEqual(response.payload.counts, [5, 7, 5]);
     assert.deepEqual(response.payload.lines,
-      ["Bright stars crown the night", "My nose finds the hidden path", "Cheese waits on the plate"]);
-    assert.equal(requests, 1);
+      ["Hot toast crowns my plate", "My nose finds the breakfast feast", "I claim the first bite"]);
+    assert.equal(requests, 2);
   } finally {
     if (oldKey === undefined) delete process.env.VENICE_API_KEY;
     else process.env.VENICE_API_KEY = oldKey;
@@ -317,24 +318,153 @@ test("line-level repair keeps verified lines and selects exact alternatives with
   globalThis.fetch = async (_url, options) => {
     calls++;
     const request = JSON.parse(options.body);
-    if (calls === 2) {
+    if (calls === 3) {
       assert.match(request.messages[1].content, /VERIFIED: leave this line unchanged/);
-      assert.match(request.messages[1].content, /six distinct/);
+      assert.match(request.messages[0].content, /six distinct/);
     }
-    const value = calls === 1
+    const value = calls < 3
       ? {lines:["Bright stars crown the night","I look at the stars","Cheese waits on the plate"]}
       : {lineOptions:[["Wrong first line"],["Too short","My nose finds the hidden path"],["Wrong last line"]]};
     return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(value)}}]})};
   };
   try {
-    const res=await invoke({feature:"haiku",topic:"Rosie under the stars",mood:"zen",variation:0});
+    const res=await invoke({feature:"haiku",topic:"Bright stars",mood:"zen",variation:0});
     assert.equal(res.code,200);
-    assert.equal(calls,2);
+    assert.equal(calls,3);
     assert.deepEqual(res.payload.lines,["Bright stars crown the night","My nose finds the hidden path","Cheese waits on the plate"]);
     assert.deepEqual(res.payload.counts,[5,7,5]);
     assert.equal(res.payload.metre,"verified");
   } finally {
     if(key===undefined)delete process.env.VENICE_API_KEY;else process.env.VENICE_API_KEY=key;
+    globalThis.fetch=originalFetch;
+  }
+});
+
+
+const phraseRepairCases = [
+  {
+    pet: "rosie", topic: "A red kite above a frozen pond",
+    draft: ["A red kite climbs high", "I tug the thin string with my teeth", "The pond keeps its cool"],
+    wholeOptions: [["Leave alone"], ["I can tug the thin string with my teeth"], ["Leave alone"]],
+    slots: [null, [["My teeth","My sharp teeth"], ["hold the thin kite string","hold tight to the thin kite string"]], null],
+    poem: ["A red kite climbs high", "My teeth hold the thin kite string", "The pond keeps its cool"],
+  },
+  {
+    pet: "rosie", topic: "Rain on a tin roof",
+    draft: ["Rain beats on our tin roof", "The tin roof hums its tune", "I sleep through its show"],
+    wholeOptions: [["Rain beats on a tin roof"], ["The tin roof sings its tune"], ["Leave alone"]],
+    slots: [
+      [["Cool rain beats","Rain beats"], ["on our tin roof","on tin"]],
+      [["The tin roof hums","The wet tin roof hums"], ["its tune","an old song"]],
+      null
+    ],
+    poem: ["Cool rain beats on tin", "The tin roof hums an old song", "I sleep through its show"],
+  },
+  {
+    pet: "teddy", topic: "Snow falls on a red barn",
+    draft: ["Snow falls on the red barn", "The drifts lift their white paws up", "I bow like a star"],
+    wholeOptions: [["Snow falls upon the red barn"], ["Leave alone"], ["Leave alone"]],
+    slots: [[["Snow wraps up","Snow drapes"], ["the red barn","the old red barn"]], null, null],
+    poem: ["Snow drapes the red barn", "The drifts lift their white paws up", "I bow like a star"],
+  },
+];
+
+for (const f of phraseRepairCases) {
+  test(`live failure scenario (mock provider): ${f.pet} / ${f.topic}`, async () => {
+    const key = process.env.VENICE_API_KEY;
+    const originalFetch = globalThis.fetch;
+    process.env.VENICE_API_KEY = "test-key-do-not-deploy";
+    let calls = 0;
+    let sharedSignal;
+    globalThis.fetch = async (_url, options) => {
+      calls++;
+      const request = JSON.parse(options.body);
+      if (calls === 1) sharedSignal = options.signal;
+      assert.equal(options.signal, sharedSignal, "one deadline covers all requests");
+      assert.match(request.messages[1].content, new RegExp(f.topic, "i"));
+      if (calls === 1) {
+        assert.match(request.messages[0].content, /Do NOT count syllables/);
+        assert.match(request.messages[1].content, /Populate these arrays/);
+      }
+      if (calls === 3) {
+        const shape = JSON.parse(request.messages[1].content.split("do not add keys: ")[1]);
+        const expected = assessHaikuMeter(f.draft).rows.flatMap((row,index)=>row.matches&&row.confident?[]:[`L${index+1}`]);
+        assert.deepEqual(Object.keys(shape.alts),expected);
+      }
+      if (calls === 3) {
+        assert.match(request.messages[1].content, /Required keys/);
+      }
+      const value = [{lines:f.draft}, {alts:Object.fromEntries(f.wholeOptions.map((v,index)=>[`L${index+1}`,v]))}, {alts:Object.fromEntries(f.slots.flatMap((v,index)=>v?[[`L${index+1}`,[f.poem[index]+" [today]"]]]:[]))}][calls-1];
+      return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(value)}}]})};
+    };
+    try {
+      assert.equal(assessHaikuMeter(f.draft).verified, false);
+      const response = await invoke({feature:"haiku",pet:f.pet,topic:f.topic,mood:"zen",variation:0});
+      assert.equal(response.code,200);
+      assert.equal(calls,3);
+      assert.deepEqual(response.payload.lines,f.poem);
+      assert.deepEqual(response.payload.counts,[5,7,5]);
+      assert.equal(assessHaikuMeter(response.payload.lines).verified,true);
+      assert.equal(response.payload.revised,true);
+    } finally {
+      if(key===undefined) delete process.env.VENICE_API_KEY; else process.env.VENICE_API_KEY=key;
+      globalThis.fetch=originalFetch;
+    }
+  });
+}
+
+test("an unrepairable proposal neither mixes whole poems nor becomes a verified stock fallback", async () => {
+  const key = process.env.VENICE_API_KEY;
+  const originalFetch = globalThis.fetch;
+  process.env.VENICE_API_KEY = "test-key-do-not-deploy";
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    const value = [
+      {poems:[{lines:["Rain drums on the roof","A cloud","A wet step"]},
+        {lines:["One wet roof","The tin roof hums an old song","I smell a drop"]}]},
+      {lineOptions:[[],["Clouds","Clouds and rain"],["Roofs"]]},
+      {lineSlots:[null,[["A"],["3 clouds","rzrp"]],[["<b> A roof"],["a drop"]]]}
+    ][calls-1];
+    return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(value)}}]})};
+  };
+  try {
+    const response = await invoke({feature:"haiku",topic:"Rain on a tin roof",mood:"zen",variation:0});
+    assert.equal(calls,3);
+    assert.equal(response.code,503);
+    assert.equal(response.payload.lines,undefined);
+    assert.equal(response.payload.error,"invalid_metre");
+  } finally {
+    if(key===undefined)delete process.env.VENICE_API_KEY;else process.env.VENICE_API_KEY=key;
+    globalThis.fetch=originalFetch;
+  }
+});
+
+test("deterministic scene composes provider fragments and requires topic anchors", async () => {
+  const key = process.env.VENICE_API_KEY, originalFetch = globalThis.fetch;
+  process.env.VENICE_API_KEY="test-key-do-not-deploy";
+  let calls = 0;
+  globalThis.fetch=async()=> {
+    calls++;
+    const value={scene:{
+      image:["Cold rain"],move:["beats on tin"],place:["all night"],
+      detail:["The tin roof"],stir:["hums an old song"],moment:["in the dark"],
+      turn:["sleep through its show"],end:["all night"]
+    }};
+    return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(value)}}]})};
+  };
+  try {
+    const result=await invoke({feature:"haiku",topic:"Rain on a tin roof",mood:"zen",variation:0});
+    assert.equal(calls,1);
+    assert.equal(result.code,200);
+    assert.deepEqual(result.payload.lines,["Cold rain beats on tin","The tin roof hums an old song","I sleep through its show"]);
+    assert.equal(assessHaikuMeter(result.payload.lines).verified,true);
+    calls=0;
+    const unrelated=await invoke({feature:"haiku",topic:"Snow falls on a red barn",mood:"zen",variation:0});
+    assert.equal(unrelated.code,503);
+    assert.equal(unrelated.payload.lines,undefined);
+  } finally {
+    if(key===undefined) delete process.env.VENICE_API_KEY; else process.env.VENICE_API_KEY=key;
     globalThis.fetch=originalFetch;
   }
 });
