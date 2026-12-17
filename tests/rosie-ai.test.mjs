@@ -389,7 +389,7 @@ for (const f of phraseRepairCases) {
       if (calls === 3) {
         assert.match(request.messages[0].content, /Do NOT count syllables/);
         assert.doesNotMatch(request.messages[0].content, /Return ONLY JSON \{"lineOptions"/);
-        assert.match(request.messages[1].content, /Required keys/);
+        assert.match(request.messages[1].content, /Populate these arrays/);
       }
       const value = [{lines:f.draft}, {alts:Object.fromEntries(f.wholeOptions.map((v,index)=>[`L${index+1}`,v]))}, {alts:Object.fromEntries(f.slots.flatMap((v,index)=>v?[[`L${index+1}`,[f.poem[index]+" [today]"]]]:[]))}][calls-1];
       return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(value)}}]})};
