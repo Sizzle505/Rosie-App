@@ -166,6 +166,9 @@ function composeScene(scene, topic) {
     .filter(x=>x.length > 0 && x.length <= 42 && /^[a-zA-Z'’ -]+$/.test(x)))]:[];
   const anchors = topicConcepts(topic);
   if (!anchors.size) return null;
+  // Never attach the visitor's nouns to an unrelated provider scene.
+  const generated = ["image","move","place","detail","stir","moment","turn","end"].flatMap(options).join(" ");
+  if (!anchorCount(generated,anchors)) return null;
   function variantBank(nouns, verbs, tails, target, canAddTiming = false) {
     const found = new Map();
     for (const noun of nouns) for (const verb of verbs) for (const tail of ["",...tails]) {
