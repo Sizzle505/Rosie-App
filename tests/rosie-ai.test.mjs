@@ -267,7 +267,7 @@ test("choose a verified 5-7-5 haiku from several creative candidates without an 
     requests++;
     const body = JSON.parse(options.body);
     if (requests === 1) return {ok:true,json:async()=>({choices:[{message:{content:"{}"}}]})};
-    assert.match(body.messages[0].content, /THREE distinct candidate haikus/);
+    assert.match(body.messages[0].content, /Invent fresh English fragments/);
     return {
       ok: true,
       json: async () => ({
@@ -508,4 +508,31 @@ test("scene agreement rejects the three live grammatical regressions before chec
  assert.equal(agreeScenePredicate("The kite and the pond","sway"),null);
  assert.equal(agreeScenePredicate("The kite","not-a-verb"),null);
  assert.equal(agreeScenePredicate("The kite","zzrrps"),null);
+});
+
+test("a weak first scene gets one controlled new scene request",async()=>{
+ const key=process.env.VENICE_API_KEY, originalFetch=globalThis.fetch;
+ process.env.VENICE_API_KEY="test-key-do-not-deploy"; let calls=0, signal;
+ globalThis.fetch=async(_url,options)=>{
+   calls++;
+   if(calls===1)signal=options.signal; else assert.equal(options.signal,signal);
+   const req=JSON.parse(options.body);
+   assert.match(req.messages[0].content,/Invent fresh English fragments/);
+   if(calls===2)assert.match(req.messages[1].content,/Fill every requested field/);
+   const scene=calls===1?{image:["Cold rain"],move:["beats"]}:{
+     image:["Cold rain"],move:["beats on tin"],place:[],
+     detail:["The tin roof"],stir:["hums an old song"],moment:[],
+     turn:["sleep through its show"],end:[]
+   };
+   return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({scene})}}]})};
+ };
+ try {
+   const result=await invoke({feature:"haiku",topic:"Rain on a tin roof",mood:"zen",variation:0});
+   assert.equal(calls,2);
+   assert.equal(result.code,200);
+   assert.equal(assessHaikuMeter(result.payload.lines).verified,true);
+ } finally {
+   if(key===undefined)delete process.env.VENICE_API_KEY;else process.env.VENICE_API_KEY=key;
+   globalThis.fetch=originalFetch;
+ }
 });

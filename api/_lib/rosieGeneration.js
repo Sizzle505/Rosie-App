@@ -362,15 +362,16 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
     // Compose metrical lines from freshly generated scene parts first.
     // A free-verse draft and one targeted repair share the same deadline.
     for (let attempt = 0; attempt < 3; attempt++) {
+      const sceneRetry = attempt === 1 && !best;
       const prompt = attempt === 0
         ? makeHaikuScenePrompt(input, pet)
         : attempt === 1
-          ? firstPrompt
+          ? sceneRetry ? makeHaikuScenePrompt(input,pet,true) : firstPrompt
           : makeHaikuRepairPrompt(input, best?.lines || [], best?.meter?.rows || [], best && !best.meter.verified ? "metre" : "format", pet);
       try {
         const output = await complete({
           key, feature, prompt, signal: controller.signal,
-          temperature: attempt === 0 ? 0.36 : attempt === 2 ? 0.44 : 0.62,
+          temperature: attempt === 0 || sceneRetry ? 0.36 : attempt === 2 ? 0.44 : 0.62,
           maxTokens: attempt === 0 ? 1150 : 1650
         });
         const options = Array.isArray(output?.poems) ? output.poems.slice(0, 6) : [output];

@@ -128,7 +128,7 @@ export function makeHaikuRepairPrompt(input, original, rows, failure = "metre", 
   };
 }
 
-export function makeHaikuScenePrompt(input, pet = "rosie") {
+export function makeHaikuScenePrompt(input, pet = "rosie", retry = false) {
   const voice = pet === "teddy" ? "Teddy's joyful Spitz showmanship" : "Rosie's dry, shrewd Shiba perspective";
   const shape = {scene:{image:[],move:[],place:[],detail:[],stir:[],moment:[],turn:[],end:[]}};
   return {
@@ -143,7 +143,8 @@ export function makeHaikuScenePrompt(input, pet = "rosie") {
     user: [
       "Subject (scene material only): " + JSON.stringify(input.topic),
       "Mood: " + input.mood + ". Voice: " + voice + ". Variation: " + input.variation,
+      retry ? "Use a fresh image and action for the same subject. Fill every requested field with its full set of alternatives. Keep both concrete subject concepts explicitly present, and use genuinely different short action lengths." : "",
       "All fields describe the same scene. Populate these arrays of plain strings: " + JSON.stringify(shape)
-    ].join("\n")
+    ].filter(Boolean).join("\n")
   };
 }
