@@ -1,4 +1,4 @@
-import { makeHaikuRepairPrompt, makeRosiePrompt } from "./rosiePrompts.js";
+import { makeHaikuRepairPrompt, makeHaikuScenePrompt, makeRosiePrompt } from "./rosiePrompts.js";
 
 const ENDPOINT = "https://api.venice.ai/api/v1/chat/completions";
 const MODEL = "olafangensan-glm-4.7-flash-heretic";
@@ -126,10 +126,52 @@ function recognizableWords(value) {
   return new Set((value.toLowerCase().match(/[a-z]{3,}/g) ?? []).filter(word => !small.has(word)));
 }
 
+function topicConcepts(topic) {
+  const generic = new Set(["red","blue","green","white","black","big","little","small","large","falls","thoughts","smells","looks","feels","great","very","really","more","much","just","long"]);
+  return new Set([...recognizableWords(topic)].filter(word=>!generic.has(word)));
+}
+
 function anchorCount(line, anchors) {
   if (typeof line !== "string") return 0;
   const words = recognizableWords(line);
-  return [...anchors].filter(word => words.has(word)).length;
+  return [...anchors].filter(word => words.has(word) ||
+    [...words].some(used => used.length>=5 && used.length+1<word.length && word.startsWith(used))).length;
+}
+
+function composeScene(scene, topic) {
+  if (!scene || typeof scene !== "object") return null;
+  const options = (key) => Array.isArray(scene[key]) ? [...new Set(scene[key].slice(0,8)
+    .filter(x=>typeof x==="string").map(x=>x.trim())
+    .filter(x=>x.length > 0 && x.length <= 42 && /^[a-zA-Z'’ -]+$/.test(x)))]:[];
+  const anchors = topicConcepts(topic);
+  if (!anchors.size) return null;
+  function variantBank(nouns, verbs, tails, target) {
+    const found = new Map();
+    for (const noun of nouns) for (const verb of verbs) for (const tail of ["",...tails]) {
+      const line = [noun,verb,tail].filter(Boolean).join(" ");
+      if (line.length > 70 || found.has(line.toLowerCase())) continue;
+      const row = lineSyllableAssessment(line,target);
+      if (row.matches && row.confident)
+        found.set(line.toLowerCase(), line[0].toUpperCase()+line.slice(1));
+    }
+    return [...found.values()].sort((a,b)=>anchorCount(b,anchors)-anchorCount(a,anchors)).slice(0,18);
+  }
+  const a = variantBank(options("image"),options("move"),options("place"),5);
+  const b = variantBank(options("detail"),options("stir"),options("moment"),7);
+  const c = variantBank(["I"],options("turn"),options("end"),5);
+  let best = null, bestScore = -Infinity;
+  for(const x of a) for(const y of b) for(const z of c) {
+    const lines=[x,y,z];
+    if(new Set(lines.map(l=>l.toLowerCase())).size!==3) continue;
+    const joined=lines.join(" ");
+    const count=anchorCount(joined,anchors);
+    if(count<Math.min(2,anchors.size)) continue;
+    const separate=[...anchors].filter(anchor=>lines.filter(l=>recognizableWords(l).has(anchor)).length===1).length;
+    const common=[...recognizableWords(x)].filter(word=>recognizableWords(y).has(word)).length;
+    const score=10*count+separate-common;
+    if(score>bestScore){bestScore=score;best=lines;}
+  }
+  return best;
 }
 
 function validateOracleContent(value) {
@@ -185,13 +227,19 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
 
     let best = null;
     let lastFormatError = null;
+    const anchors = topicConcepts(input.topic);
+    const threshold = Math.min(2,anchors.size);
 
     // Three attempts maximum. CMU pronunciation entries determine metre;
     // the model gets exact per-word feedback for revisions.
     for (let attempt = 0; attempt < 3; attempt++) {
       const prompt = attempt === 0
         ? firstPrompt
-        : makeHaikuRepairPrompt(input, best?.lines || [], best?.meter?.rows || [], best ? "metre" : "format", pet, attempt === 2);
+        : attempt === 1
+          ? best?.meter.verified
+            ? firstPrompt
+            : makeHaikuRepairPrompt(input, best?.lines || [], best?.meter?.rows || [], best ? "metre" : "format", pet)
+          : makeHaikuScenePrompt(input, pet);
       try {
         const output = await complete({
           key, feature, prompt, signal: controller.signal,
@@ -200,6 +248,8 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
         });
         const options = Array.isArray(output?.poems) ? output.poems.slice(0, 6) : [output];
         const repaired = repairWithLineOptions(output, best, input.topic);
+        const composed = composeScene(output?.scene, input.topic);
+        if (composed) options.push({lines:composed});
         if (repaired) options.push(repaired);
         let usable = 0;
         const verified = [];
@@ -220,13 +270,9 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
           if (meter.verified) verified.push({lines, revised:attempt > 0, metre:"verified", counts:meter.counts});
         }
         if (verified.length) {
-          const subjectWords = recognizableWords(input.topic);
-          const overlap = ({lines}) => {
-            const used = recognizableWords(lines.join(" "));
-            return [...subjectWords].filter(word => used.has(word)).length;
-          };
+          const overlap = ({lines}) => anchorCount(lines.join(" "), anchors);
           verified.sort((a,b) => overlap(b) - overlap(a));
-          return verified[0];
+          if (overlap(verified[0]) >= threshold) return verified[0];
         }
         if (!usable) throw new RosieAIError("invalid_poem");
       } catch (error) {

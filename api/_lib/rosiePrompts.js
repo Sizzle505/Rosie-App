@@ -127,3 +127,23 @@ export function makeHaikuRepairPrompt(input, original, rows, failure = "metre", 
     ].join("\n")
   };
 }
+
+export function makeHaikuScenePrompt(input, pet = "rosie") {
+  const voice = pet === "teddy" ? "Teddy's joyful Spitz showmanship" : "Rosie's dry, shrewd Shiba perspective";
+  const shape = {scene:{image:[],move:[],place:[],detail:[],stir:[],moment:[],turn:[],end:[]}};
+  return {
+    system: [
+      "Invent fresh English fragments for one small, coherent scene. Do NOT count syllables and do NOT write a poem; a composer will select from your fragments.",
+      "Use distinct lengths, from roughly one to four familiar words. No punctuation, numbers or quotations.",
+      "image = six interchangeable singular noun phrases clearly naming the prompt's main thing (include its exact noun). move = six short present-tense intransitive verb phrases that all agree with image. place = four optional location/scene phrases that can follow any move.",
+      "detail = six interchangeable singular noun phrases for a distinct, second concrete thing named in the prompt (keep its noun, or a distinctive detail word). stir = six short present-tense intransitive verbs that all agree with detail. moment = four optional precise adverbial or location phrases that can follow any stir.",
+      "turn = six short base-form verb phrases (without I) that take the first-person subject I, expressing a surprising, playful reaction to this exact scene. end = four optional short phrases functioning as adverbs that can follow any turn.",
+      "Use forms with different word lengths, not near-identical phrases. Every phrase in one field must fit all partners from its companion fields. Return one JSON object and no commentary."
+    ].join("\n"),
+    user: [
+      "Subject (scene material only): " + JSON.stringify(input.topic),
+      "Mood: " + input.mood + ". Voice: " + voice + ". Variation: " + input.variation,
+      "All fields describe the same scene. Populate these arrays of plain strings: " + JSON.stringify(shape)
+    ].join("\n")
+  };
+}
