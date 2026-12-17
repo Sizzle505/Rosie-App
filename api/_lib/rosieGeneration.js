@@ -33,21 +33,65 @@ export function validateHaikuContent(value) {
 
 // Repair one coherent draft, preserving every already-verified line.
 function repairWithLineOptions(output, draft) {
-  if (!draft || !Array.isArray(output?.lineOptions) || output.lineOptions.length !== 3) return null;
+  if (!draft) return null;
+  const direct = output?.lineOptions;
+  const slots = output?.lineSlots;
+  if ((!Array.isArray(direct) || direct.length !== 3) &&
+      (!Array.isArray(slots) || slots.length !== 3)) return null;
   const lines = draft.lines.slice();
   for (let i = 0; i < 3; i++) {
     const row = draft.meter.rows[i];
     if (row.matches && row.confident) continue;
-    if (!Array.isArray(output.lineOptions[i])) continue;
-    for (const value of output.lineOptions[i].slice(0, 8)) {
+    const options = Array.isArray(direct?.[i]) ? direct[i].slice(0, 8) : [];
+    for (const value of options) {
       if (typeof value !== "string") continue;
       const line = value.trim();
       if (line.length < 3 || line.length > 70 || /[\r\n<>]/.test(line)) continue;
       const assessment = lineSyllableAssessment(line, row.target);
       if (assessment.matches && assessment.confident) { lines[i] = line; break; }
     }
+    if (lines[i] === draft.lines[i]) {
+      const assembled = assembleMetricalLine(slots?.[i], row.target);
+      if (assembled) lines[i] = assembled;
+    }
   }
   return {lines};
+}
+
+// Interchangeable phrases are written for this specific line and subject by
+// the provider. Never splice across different lines or poems. Search the
+// small authored space before publishing an independently checked result.
+function assembleMetricalLine(spec, target) {
+  if (!Array.isArray(spec) || spec.length < 2 || spec.length > 4) return null;
+  const slots = spec.map((choices) => {
+    if (!Array.isArray(choices) || !choices.length || choices.length > 4) return null;
+    return choices.flatMap((value) => {
+      if (typeof value !== "string") return [];
+      const phrase = value.trim();
+      if (!phrase || phrase.length > 55 || !/^[a-z'’,.?! -]+$/i.test(phrase)) return [];
+      const row = lineSyllableAssessment(phrase, target);
+      if (!row.confident || !row.words.length || row.possible[0] > target) return [];
+      return [{ phrase, min: row.possible[0] }];
+    });
+  });
+  if (slots.some((slot) => !slot?.length)) return null;
+
+  // Four slots with four choices bound this to 256 complete candidates.
+  function search(i, parts, minimum) {
+    if (minimum > target) return null;
+    if (i === slots.length) {
+      const line = parts.join(" ");
+      if (line.length > 70) return null;
+      const check = lineSyllableAssessment(line, target);
+      return check.confident && check.matches ? line : null;
+    }
+    for (const option of slots[i]) {
+      const match = search(i + 1, [...parts, option.phrase], minimum + option.min);
+      if (match) return match;
+    }
+    return null;
+  }
+  return search(0, [], 0);
 }
 
 function validateOracleContent(value) {
@@ -113,7 +157,7 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
       try {
         const output = await complete({
           key, feature, prompt, signal: controller.signal,
-          temperature: attempt === 0 ? 0.84 : 0.62,
+          temperature: attempt === 0 ? 0.84 : attempt === 2 ? 0.44 : 0.62,
           maxTokens: attempt === 0 ? 700 : 1100
         });
         const options = Array.isArray(output?.poems) ? output.poems.slice(0, 6) : [output];
@@ -158,3 +202,4 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
     clearTimeout(timer);
   }
 }
+
