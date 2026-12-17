@@ -197,7 +197,8 @@ function composeScene(scene, topic) {
     if(count<Math.min(2,anchors.size)) continue;
     const separate=[...anchors].filter(anchor=>lines.filter(l=>recognizableWords(l).has(anchor)).length===1).length;
     const common=[...recognizableWords(x)].filter(word=>recognizableWords(y).has(word)).length;
-    const score=10*count+separate-common;
+    const filler = (joined.match(/\b(?:still|now)\b/gi) ?? []).length;
+    const score=10*count+separate-common-4*filler;
     if(score>bestScore){bestScore=score;best=lines;}
   }
   return best;
