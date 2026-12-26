@@ -727,6 +727,10 @@ document.addEventListener('contextmenu',e=>e.preventDefault());
   const aura=document.createElement('img');aura.id='cosmic-shield';aura.className='shield-aura';aura.src=asset('shield');aura.alt='';aura.draggable=false;board.append(aura);
   changeScene(LEVELS[level-1].scene);resize();for(const e of entities)position(e);position(player);positionShield();ui();}
  function start(){
+  // Present in the parent document so the embedded game cannot clip the briefing.
+  let briefing=window.RosieBriefing;
+  try{if(window.parent!==window && window.parent.RosieBriefing)briefing=window.parent.RosieBriefing;}catch(_){}
+  if(phase==='start' && briefing?.present('cosmic',start))return;
   // Request parent arcade fullscreen directly from the launch click,
   // including the iPhone fixed-viewport fallback. New-tab mode is unchanged.
   try{
@@ -1159,6 +1163,8 @@ document.addEventListener('contextmenu',e=>e.preventDefault());
  }
  function tick(now){
   loopId=requestAnimationFrame(tick);if(phase!=='playing'||document.hidden)return;lastTick=now;
+  // The game is same-origin with its host. Standalone launches remain supported.
+  try{(window.RosieCaptainPerf||window.parent.RosieCaptainPerf)?.mark('Cosmic Odyssey',performance.now(),1000/60)}catch{}
   if(pendingStep&&now>pendingUntil)pendingStep=false;
   if(now>=nextMoveAt&&(pendingStep||heldDir||gamepadDir)){
     const dir=pendingStep?wantFacing:(heldDir||gamepadDir);
@@ -1173,17 +1179,19 @@ document.addEventListener('contextmenu',e=>e.preventDefault());
  }
  // A single continuous requestAnimationFrame loop rather than per-enemy timers.
  function controls(){
-  window.RosieGamepad?.subscribe($('cosmic-app'),({pressed,move,aim,x,y,previous})=>{
+  window.RosieGamepad?.subscribe($('cosmic-app'),frame=>{
+    const {pressed,move,aim}=frame,api=window.RosieGamepad;
+    const step=api.menuStep(frame),confirm=api.confirm(frame),back=api.back(frame);
     const dialog=$('card-detail-modal');
     if(dialog?.open){
-      if(pressed.b)$('card-detail-close').click();
-      else if(pressed.a)$('card-detail-display').click();
+      if(back)$('card-detail-close').click();
       else if(pressed.start)$('card-detail-launch').click();
-      else if(x&&x!==previous?.x)$(x<0?'card-detail-prev':'card-detail-next').click();
+      else if(step)$(step<0?'card-detail-prev':'card-detail-next').click();
+      else if(confirm)$('card-detail-display').click();
       return;
     }
     if(phase==='playing'){
-      if(pressed.start||pressed.x){pause();return;}
+      if(pressed.start||pressed.x||back){pause();return;}
       if(move!==gamepadDir){gamepadDir=move;if(move)requestMove(move);}
       if(aim){aimFacing=aim;independentAim=true;position(player);updateAimPreview();}
       if(pressed.rt||pressed.rb)fire('laser');
@@ -1193,22 +1201,32 @@ document.addEventListener('contextmenu',e=>e.preventDefault());
     }
     gamepadDir=null;
     if(phase==='paused'){
-      if(pressed.start||pressed.a)pause();
-      else if(pressed.x){const select=$('stage-select');if(select)select.value=String(level);phase='start';start();}
+      if(pressed.start)$('pause-play').click();
+      else if(pressed.x)$('pause-retry').click();
+      else if(back)$('pause-levels').click();
+      else api.menu(frame,$('cosmic-pause-menu'));
       return;
     }
     if(phase==='level-clear'||phase==='win'){
-      if(x&&x!==previous?.x)selectVictoryScene(victorySceneIndex+x);
-      if(pressed.a||pressed.start)start();
+      if(step)selectVictoryScene(victorySceneIndex+step);
+      else if(confirm||pressed.x)start();
+      else if(back){enter('start','Choose a sector to launch.','LAUNCH MISSION');}
       return;
     }
-    const step=x&&x!==previous?.x?x:y&&y!==previous?.y?y:0,select=$('stage-select');
-    if(step&&select){select.value=String(Math.max(1,Math.min(LEVELS.length,Number(select.value||1)+step)));}
-    if(pressed.a||pressed.start)start();
+    const select=$('stage-select');
+    if(step&&select){select.value=String(Math.max(1,Math.min(LEVELS.length,Number(select.value||1)+step)));syncMissionGrid();return;}
+    if(confirm||pressed.x)start();
   },()=>{gamepadDir=null;});
   const dirForKey=k=>({arrowup:'up',arrowright:'right',arrowdown:'down',arrowleft:'left',w:'up',a:'left',s:'down',d:'right'})[k.toLowerCase()];
   document.addEventListener('keydown',e=>{
     const dir=dirForKey(e.key);
+    if(dir&&phase!=='playing'){
+      if(phase==='start'||phase==='lose'){
+        const select=$('stage-select');
+        if(select&&document.activeElement!==select){e.preventDefault();const step=dir==='up'||dir==='left'?-1:1;select.value=String(Math.max(1,Math.min(LEVELS.length,Number(select.value||1)+step)));syncMissionGrid();}
+      }
+      return;
+    }
     if(dir){
       e.preventDefault();
       if(e.shiftKey&&e.key.startsWith('Arrow')){

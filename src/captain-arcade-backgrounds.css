@@ -160,3 +160,11 @@ body:has(.captain-arcade-page-background) .captain-arcade-jump {
   background-size:cover!important;
   background-position:center!important;
 }
+
+/* In phone portrait fullscreen, the game has its own opaque fixed surface.
+ * The separate fixed arcade mural is entirely behind it. Preserve the mural
+ * and its selection for exit, but omit that covered viewport-size layer. */
+@media (max-width:759px) and (orientation:portrait) {
+  body:has(.captain-fullscreen-frame:is(.is-expanded,:fullscreen,.is-fallback-fullscreen))
+  .captain-arcade-page-background { visibility:hidden; }
+}

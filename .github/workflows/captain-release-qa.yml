@@ -1,0 +1,39 @@
+name: Captain release gameplay comparison
+on:
+  push:
+    branches: ['release/captain-reconciliation-20261225']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [desktop, iphone]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci && npm run build
+      - run: |
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npx playwright install --with-deps ${{ matrix.device == 'iphone' && 'webkit' || 'chromium' }}
+      - name: Benchmark actual play
+        env:
+          QA_DEVICE: ${{ matrix.device }}
+          QA_TUNNEL_TRACE: '0'
+        run: |
+          npm run preview -- --host 127.0.0.1 > /tmp/captain-preview.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
+          node scripts/benchmark-captain.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captain-release-${{ matrix.device }}
+          path: artifacts/captain-perf/
+          if-no-files-found: ignore

@@ -9,15 +9,18 @@ export const YACHT_RUN_SECONDS = 75;
    the wave count per run and the on-screen density are unchanged. The
    Emperor's Finale (75s) and the boss arena (90s) keep their pace. */
 export const YACHT_QUICKENED_SECONDS = 60;
+export const YACHT_FIRST_TWO_SECONDS = 50;
 const YACHT_LEGACY_SECONDS = YACHT_RUN_SECONDS * .9; // 67.5
 export function yachtCompression(chapterId) {
-  return chapterId === "sakura" || chapterId === "typhoon" || chapterId === "moonlight"
-    ? YACHT_QUICKENED_SECONDS / YACHT_LEGACY_SECONDS : 1;
+  return chapterId === "sakura" || chapterId === "typhoon"
+    ? YACHT_FIRST_TWO_SECONDS / YACHT_LEGACY_SECONDS
+    : chapterId === "moonlight" ? YACHT_QUICKENED_SECONDS / YACHT_LEGACY_SECONDS : 1;
 }
 export function yachtRunSeconds(chapterIndex) {
   const index = Number(chapterIndex);
   if (index === 3) return YACHT_RUN_SECONDS;
   if (index === 4) return 90;
+  if (index === 0 || index === 1) return YACHT_FIRST_TWO_SECONDS;
   return YACHT_QUICKENED_SECONDS;
 }
 export function yachtSceneSeconds(chapterIndex) {
@@ -494,6 +497,20 @@ export function yachtNearMiss(item, lane) {
 /* Exactly one emergency cargo chest may appear per new chapter, after the
  * first major obstacles. It repairs one hull, recharges Turbo and awards points.
  * The original Sakura game and its pickup frequencies are left intact. */
+// All lane-game images are warmed before their first on-course appearance.
+export function yachtPickupArtPaths(chapterId) {
+  const paths = new Set(["/captain-pickup-tennis.webp", "/captain-pickup-bone.webp", "/captain-pickup-buoy.webp", "/yacht-dash/pickups/sakura-golden-cheese.png"]);
+  if (chapterId === "sakura") return [...paths];
+  for (let sequence=0; sequence<100; sequence++) {
+    for (const item of yachtWaveFor(chapterId, sequence, () => 1)) if (item.asset) paths.add(item.asset);
+  }
+  if (chapterId === "moonlight" || chapterId === "emperor") {
+    paths.add("/yacht-dash/kuroi/kuroi-turn-port.webp");
+    paths.add("/yacht-dash/kuroi/kuroi-turn-starboard.webp");
+  }
+  return [...paths];
+}
+
 export function yachtWaveFor(chapterId, sequence, randomIndex) {
   if (chapterId === "sakura") return [];
   if (!SMALL_HAZARDS[chapterId]) return [collection("ball", randomIndex(3))];
