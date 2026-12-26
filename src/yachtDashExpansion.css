@@ -2389,3 +2389,23 @@
   object-fit:contain!important;
   background:#000;
 }
+
+/* Gameplay safety: real artwork always takes precedence, but never allow a
+   not-yet-decoded image to become an invisible collision or pickup. */
+.captain-game-page .sea-pickup .yacht-item-fallback{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:2;pointer-events:none;color:#fff4c7;background:#173b4b;border:2px solid #e6cb78;border-radius:45%;font:700 clamp(7px,1.2vw,12px)/1 system-ui,sans-serif;text-shadow:0 1px 2px #000;box-shadow:0 1px 4px #0008;}
+.captain-game-page .sea-pickup .yacht-item-fallback.is-hazard{background:#852e30;border-color:#ffcb85;}
+.captain-game-page .sea-pickup .yacht-item-fallback.is-arch{inset:auto 0 auto;top:0;height:34px;justify-content:space-between;background:none;border:0;box-shadow:none;}
+.captain-game-page .sea-pickup .yacht-item-fallback.is-arch i{display:grid;place-items:center;width:32%;height:100%;background:#852e30;border:2px solid #ffcb85;border-radius:6px;font-style:normal;}
+.captain-game-page .sea-pickup:has(img[data-yacht-ready="true"]) .yacht-item-fallback{display:none!important;}
+@media(max-width:720px){
+  /* Keep the painted scenery, cargo, wake and steering. Reduce redundant
+     animated atmospheric layers on mobile while the game is underway. */
+  .captain-game-page .yacht-course.is-underway .captain-cinematic-petals,
+  .captain-game-page .yacht-course.is-underway .captain-cinematic-water-stars,
+  .captain-game-page .yacht-course.is-underway .captain-cinematic-birds,
+  .captain-game-page .yacht-course.is-underway .captain-lotus-gust,
+  .captain-game-page .yacht-course.is-underway .course-flying-spray{display:none!important;}
+  .captain-game-page .yacht-course.is-underway .sea-pickup.yacht-upstream-object{will-change:transform;filter:none!important;}
+  .captain-game-page .yacht-course.is-underway .sea-pickup.yacht-floating-pickup .pickup-art,
+  .captain-game-page .yacht-course.is-underway .sea-pickup.yacht-floating-pickup .yacht-golden-cheese-art{animation:none!important;}
+}

@@ -440,8 +440,8 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
     }catch(_){return null}
   }
   function start(requestedStage=undefined,options={}) {
+    if(window.RosieBriefing?.present('tunnel',()=>start(requestedStage,options)))return;
     if(introOpen&&!options.preserveOpening)closeOpening();
-    // Mitchell's rule (2026-11-25): every game goes fullscreen when played.
     requestGameFullscreen?.();
     window.clearTimeout(bossVictoryTimer.current);
     bossVictoryTimer.current=null;
@@ -985,36 +985,41 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
   };
   const passageProgress=world?(hud.result==="complete"?100:Math.min(100,hud.time/hud.duration*100)):
     Math.min(100, ((hud.time-PASSAGES[hud.passage].start)/(PASSAGES[hud.passage].end-PASSAGES[hud.passage].start))*100);
-  gamepadHandler.current=({pressed,x,y,previous})=>{
-    const step=x&&x!==previous?.x?x:y&&y!==previous?.y?y:0;
+  gamepadHandler.current=(frameInput)=>{
+    const {pressed,y}=frameInput,api=window.RosieGamepad;
+    const step=api.menuStep(frameInput),confirm=api.confirm(frameInput),back=api.back(frameInput);
     if(introOpen){
       gamepadPitch.current=0;
-      if(pressed.b){finishOpening();return;}
-      if(pressed.a||pressed.start){if(introPhase==="ready"&&!introError)playOpening();else if(introPhase==="finished"||introError)finishOpening();}
+      if(back||pressed.x){finishOpening();return;}
+      if(confirm){if(introPhase==="ready"&&!introError)playOpening();else if(introPhase==="finished"||introError)finishOpening();}
       return;
     }
     const current=modeRef.current;
     if(current==="running"){
-      if(pressed.start||pressed.x){togglePause();return;}
+      if(pressed.start||pressed.x||back){togglePause();return;}
       gamepadPitch.current=y;
-      if(pressed.a||pressed.rt)turbo();
+      if(pressed.a||pressed.y||pressed.rt||pressed.rb||pressed.lt||pressed.lb)turbo();
       return;
     }
     gamepadPitch.current=0;
     if(current==="paused"){
-      if(pressed.start||pressed.a)togglePause();
+      if(pressed.start)togglePause();
       else if(pressed.x)start(frame.current.stageIndex);
-      else if(pressed.b)returnToLevelMenu();
+      else if(back)returnToLevelMenu(true);
+      else api.menu(frameInput,gamepadRoot.current?.querySelector(".pause-menu-actions"));
       return;
     }
     if(current==="victory-hold")return;
-    if(step)setSelectedWorld(i=>Math.max(0,Math.min(EXPEDITION_STAGES.length-1,i+step)));
-    if(pressed.y){openOpening();return;}
-    if(pressed.x&&current==="ended"){start(frame.current.stageIndex);return;}
-    if(pressed.a||pressed.start){
-      if(current==="ended"&&world&&hud.result==="complete"&&hud.stageIndex<EXPEDITION_STAGES.length-1)start(hud.stageIndex+1);
-      else start(selectedWorld);
+    if(current==="ended"){
+      if(back){returnToLevelMenu(true);return;}
+      if(pressed.x){start(frame.current.stageIndex);return;}
+      if(pressed.start){if(world&&hud.result==="complete"&&hud.stageIndex<EXPEDITION_STAGES.length-1)start(hud.stageIndex+1);else start(selectedWorld);return;}
+      const result=document.querySelector(".ember-victory-fullscreen .ember-victory-actions")||gamepadRoot.current?.querySelector(".ember-victory-actions");
+      if(result&&api.menu(frameInput,result))return;
     }
+    if(step){setSelectedWorld(i=>Math.max(0,Math.min(EXPEDITION_STAGES.length-1,i+step)));return;}
+    if(pressed.x&&current==="idle"){openOpening();return;}
+    if(confirm)start(selectedWorld);
   };
   useEffect(()=>window.RosieGamepad?.subscribe(gamepadRoot.current,frame=>gamepadHandler.current?.(frame),()=>{gamepadPitch.current=0;}),[]);
   // In idle mode the header counts down the selected world's run, not the
@@ -1192,7 +1197,7 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
           </div>
         </div>}
       </div>
-      <div className="gamepad-hint">LEFT STICK / D-PAD STEER · A TURBO · START PAUSE · X RETRY WHILE PAUSED</div>
+      <div className="gamepad-hint">STICK / D-PAD STEER · A/Y/TRIGGERS TURBO · START/B PAUSE · MENU: A/Y SELECT · X RETRY · B LEVELS</div>
       <div className="ember-controls"
         onContextMenu={(event) => event.preventDefault()}
         onSelectStart={(event) => event.preventDefault()}

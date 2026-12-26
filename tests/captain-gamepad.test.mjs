@@ -40,3 +40,24 @@ test('only selected cabinet receives inputs; held actions must release after swi
  events.gamepaddisconnected();assert.deepEqual(releases,['a','b']);assert.equal(b['data-gamepad'],undefined);
  step([0]);assert.equal(calls.length,2);stopA();stopB();assert.equal(pending.size,0);
 });
+
+test('redundant menu navigation: both sticks, D-pad, shoulders and confirm/back aliases',()=>{
+  const idle=api.read(pad()), asFrame=(p,last=idle)=>{const f=api.read(p);return {...f,previous:last,pressed:api.edges(f,last)};};
+  for(const p of [pad([0,-1,0,0]),pad([0,0,-1,0]),pad([], [14]),pad([], [4])])assert.equal(api.menuStep(asFrame(p)),-1);
+  for(const p of [pad([1,0,0,0]),pad([0,0,0,1]),pad([], [13]),pad([], [5])])assert.equal(api.menuStep(asFrame(p)),1);
+  const held=api.read(pad([1,0,0,0]));assert.equal(api.menuStep({...held,previous:held,pressed:api.edges(held,held)}),0);
+  for(const i of [0,3,9])assert.equal(api.confirm(asFrame(pad([], [i]))),true);
+  for(const i of [1,8])assert.equal(api.back(asFrame(pad([], [i]))),true);
+});
+test('menu traversal skips disabled buttons and selects the highlighted action exactly once',()=>{
+  const doc={activeElement:null},clicked=[];
+  const btn=(name,disabled=false)=>({disabled,getClientRects:()=>[1],focus(){doc.activeElement=this},click(){clicked.push(name)}});
+  const play=btn('play'),retry=btn('retry'),disabled=btn('locked',true),levels=btn('levels');
+  const root={ownerDocument:doc,querySelectorAll:()=>[play,retry,disabled,levels]};
+  play.focus();
+  assert.equal(api.menu({x:1,previous:{x:0},pressed:{}},root),true);assert.equal(doc.activeElement,retry);
+  api.menu({aim:'down',previous:{aim:null},pressed:{}},root);assert.equal(doc.activeElement,levels);
+  api.menu({previous:{},pressed:{y:true}},root);assert.deepEqual(clicked,['levels']);
+  api.menu({previous:{},pressed:{rb:true}},root);assert.equal(doc.activeElement,play);
+  api.menu({previous:{},pressed:{}},root);assert.deepEqual(clicked,['levels']);
+});

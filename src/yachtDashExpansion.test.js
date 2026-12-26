@@ -240,7 +240,7 @@ test("Every lane chapter has distinct scene names matching its five artworks",()
    assert.equal(chapter.sceneTitles.length,5);
    assert.equal(new Set(chapter.sceneTitles).size,5);
    for(let index=0;index<5;index++){
-     const scene=yachtSceneFor(YACHT_CHAPTERS.findIndex(c=>c.id===chapter.id),index*15);
+     const scene=yachtSceneFor(YACHT_CHAPTERS.findIndex(c=>c.id===chapter.id),index*yachtRunSeconds(YACHT_CHAPTERS.findIndex(c=>c.id===chapter.id))/5);
      assert.equal(scene.name,chapter.sceneTitles[index]);
      assert.equal(scene.background,chapter.scenes[index]);
      used.add(scene.name);
@@ -307,8 +307,8 @@ test("Wave rhythm eases the opening, accelerates the finale, and spaces major ha
   const late=yachtSpawnInterval("sakura","sunset",0);
   // Sakura is a quickened chapter (Mitchell, 2026-11-25): its intervals
   // carry the 60/67.5 compression, so the fair bounds scale with it.
-  assert.ok(early>=930 && early<=1150);
-  assert.ok(late>=760 && late<early);
+  assert.ok(early>=780 && early<=970);
+  assert.ok(late>=630 && late<early);
   const sakuraSeconds=["harbor","riviera","sunset"]
     .reduce((sum,phase)=>sum+25,0);
   assert.equal(sakuraSeconds,75);
@@ -319,13 +319,13 @@ test("Wave rhythm eases the opening, accelerates the finale, and spaces major ha
         // Quickened chapters compress every interval by 60/67.5, so their
         // fair floor scales too (1650 * 0.889 ~ 1467); the Emperor's
         // Finale keeps the original floor.
-        const floor = yachtCompression(chapter) < 1 ? 1450 : 1650;
+        const floor = Math.floor(1630 * yachtCompression(chapter));
         assert.ok(interval>=floor && interval<=3200,chapter+" cadence outside fair bounds");
       }
       const gateSequence=chapter==="moonlight"?-1:6;
       if(gateSequence>=0){
         assert.ok(yachtSpawnInterval(chapter,phase,gateSequence) >
-          yachtSpawnInterval(chapter,phase,gateSequence-1)+300,
+          yachtSpawnInterval(chapter,phase,gateSequence-1)+300*yachtCompression(chapter),
           "Torii needs extra approach spacing");
       }
     }
@@ -343,7 +343,7 @@ test("Travel speed variation is tight and obstacles cannot run down fresh treats
       "A new hazard must never catch a slower collectible on approach");
     // Quickened chapters (sakura/typhoon/moonlight) fly 1/0.889x faster;
     // the Emperor's Finale keeps the original speed envelope.
-    const speedCap = yachtCompression(chapter) < 1 ? 2.55 : 2.25;
+    const speedCap = 2.25 / yachtCompression(chapter);
     assert.ok(Math.min(...hazards)>=1.9 && Math.max(...treats)<=speedCap);
   }
 });
@@ -488,4 +488,12 @@ test("Approved Kuroi attack sprite turns only once the drift completes",()=>{
  assert.equal(yachtRivalSpriteFor({kind:"rival",asset:charge,lane:2,driftFrom:2,driftTo:0,drifted:true,turned:true}),
    "/yacht-dash/kuroi/kuroi-turn-port.webp");
  assert.equal(yachtRivalSpriteFor({kind:"obstacle",asset:"/art.webp"}),"/art.webp");
+});
+
+
+test("First two voyages compress to fifty seconds; later voyages unchanged",()=>{
+ assert.deepEqual([0,1,2,3,4].map(yachtRunSeconds),[50,50,60,75,90]);
+ assert.equal(yachtCompression("sakura"),50/67.5);
+ assert.equal(yachtCompression("typhoon"),50/67.5);
+ assert.equal(yachtCompression("moonlight"),60/67.5);
 });

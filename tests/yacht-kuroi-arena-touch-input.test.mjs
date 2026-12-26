@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { startCaptainFrameLoop } from "../src/captainFrameLoop.js";
 import { ARENA_JOYSTICK, ArenaJoystickInput, arenaJoystickKnobOffset,
   arenaJoystickMagnitude, arenaJoystickVector,
   arenaJoystickZoneContains } from "../src/yachtArenaTouchInput.js";
@@ -219,7 +220,7 @@ test("follow model is gone: no target, no offset, no ring — and no flick machi
     "no flick trigger survives in module or wiring");
 });
 
-test("source pins: joystick cluster, sensitivity constants, rAF sampling, 50ms tick, gates, ONE dash plaque", () => {
+test("source pins: joystick cluster, sensitivity constants, rAF sampling, display-synchronized ticks, gates, ONE dash plaque", () => {
   assert.ok(mainSource.includes("yacht-arena-joystick") &&
     mainSource.includes("yacht-arena-joystick-knob"),
     "the fixed joystick renders in the arena for touch players");
@@ -249,10 +250,10 @@ test("source pins: joystick cluster, sensitivity constants, rAF sampling, 50ms t
 
   assert.ok(!mainSource.includes("? 84 : 50"),
     "the arena no longer ticks at 84ms on mobile");
-  assert.ok(mainSource.includes("const tickMs = 50;"),
-    "the boss arena ticks at the desktop 50ms on every screen");
-  assert.ok(mainSource.includes("? 84 : 70"),
-    "the lane loop's tick is untouched");
+  assert.equal(mainSource.split('const tickMs = 1000 / (window.matchMedia?.("(pointer: coarse)").matches ? 30 : 60);').length - 1, 2,
+    "both game loops use fixed 30Hz touch / 60Hz desktop cadence");
+  assert.equal(mainSource.split("startCaptainFrameLoop(tickMs,").length - 1, 2,
+    "both loops use the display-synchronized scheduler");
 
   assert.ok(mainSource.includes(
     "return event.pointerType === \"touch\" || event.pointerType === \"pen\";"),
@@ -277,4 +278,28 @@ test("source pins: joystick cluster, sensitivity constants, rAF sampling, 50ms t
   assert.ok(cssSource.includes("url('/yacht-dash/kuroi-arena/ui-joystick-base.webp')") &&
     cssSource.includes("url('/yacht-dash/kuroi-arena/ui-joystick-knob.webp')"),
     "the joystick base and knob render the generated medallion assets");
+});
+
+test("fixed loop preserves elapsed simulation time across display refresh rates", () => {
+  for (const hz of [30,60]) for (const display of [60,120]) {
+    let next, ticks=0, simulation=0;
+    const stop=startCaptainFrameLoop(1000/hz,()=>{ticks++;simulation+=1000/hz},{
+      request:cb=>{next=cb;return 1},cancel:()=>{next=null},hidden:()=>false
+    });
+    for(let i=0;i<=display;i++) next(i*1000/display);
+    assert.equal(ticks,hz);
+    assert.ok(Math.abs(simulation-1000)<.001);
+    stop(); assert.equal(next,null);
+  }
+});
+test("fixed loop bounds stall recovery and discards hidden-tab time", () => {
+  let next, ticks=0, hidden=false;
+  const stop=startCaptainFrameLoop(1000/60,()=>ticks++,{
+    request:cb=>{next=cb;return 1},cancel:()=>{next=null},hidden:()=>hidden
+  });
+  next(0);next(1000);assert.equal(ticks,3);
+  hidden=true;next(2000);assert.equal(ticks,3);
+  hidden=false;next(3000);assert.equal(ticks,3);
+  next(3000+1000/60);assert.equal(ticks,4);
+  stop();assert.equal(next,null);
 });

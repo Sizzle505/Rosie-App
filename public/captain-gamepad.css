@@ -7,3 +7,8 @@
 #cosmic-app[data-gamepad="connected"] .dpad,#cosmic-app[data-gamepad="connected"] .joystick,#cosmic-app[data-gamepad="connected"] #control-mode-toggle,#cosmic-app[data-gamepad="connected"] #step-mode-toggle,#cosmic-app[data-gamepad="connected"] .controls-note{display:none!important}
 .captain-game-page[data-gamepad="connected"] .captain-command-deck,.ember-suite[data-gamepad="connected"] .ember-controls{display:flex!important;justify-content:center}
 }
+/* Programmatic focus remains conspicuous when a gamepad is used without a mouse. */
+[data-gamepad="connected"] :is(.pause-menu-action,.yacht-result-actions button,.ember-victory-actions button):focus,
+dialog[data-gamepad="connected"] button:focus { outline:3px solid #ffdf83!important;outline-offset:3px!important; }
+
+.yacht-victory-actions button:focus-visible,.ember-victory-actions button:focus-visible {outline:3px solid #ffdf83!important;outline-offset:3px!important;}

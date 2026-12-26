@@ -419,9 +419,9 @@
       "type": "kuroi-arena",
       "id": "kuroi-arena/rosie-ship-down",
       "file": "/yacht-dash/kuroi-arena/rosie-ship-down.webp",
-      "source": "kuroi-epic/art-batch-2/redo-set/rosie-ship-down.webp",
-      "size": 171482,
-      "sha256": "9958a7deca2f42c320393a57b69f80946a7b02029314456b50ffe87a1b9b593d"
+      "source": "kuroi-epic/art-batch-2/redo-set/rosie-ship-down.webp (current verified production sprite, Git blob 847ec4f7fef883123728188bd04e44dfe519fe66)",
+      "size": 143254,
+      "sha256": "a8e013919acbefe56e6468213c773df5081469e2e7f4d0fe54104238bff8b990"
     },
     {
       "type": "kuroi-arena",
