@@ -1,0 +1,78 @@
+{
+  "verified_on": "2026-12-25",
+  "production_alias": "https://teddyverse26.vercel.app",
+  "deployment_id": "dpl_FkN1nKRFkukHbizA31ZC52u36sDo",
+  "immutable_host": "https://teddyverse-rebuilt-staging-iblc8q5hm-apex-7488.vercel.app",
+  "project": "teddyverse-rebuilt-staging",
+  "previous_deployments": [
+    "dpl_9Ezh4FaLR3kTG5tHdPsp25jE8QVf",
+    "dpl_HRMXHCrQtUFo6nsXo18qD4iChdon"
+  ],
+  "api_origin": "https://rosieverse.app",
+  "verified_card_count": 51,
+  "verified_new_card_ids": [
+    "tc-47",
+    "tc-48",
+    "tc-49",
+    "tc-50",
+    "tc-51",
+    "tc-52",
+    "tc-53",
+    "tc-54",
+    "tc-55",
+    "tc-56"
+  ],
+  "base_editable_source_commit": "1a86bc744d5749f906922231c4ef9905a95bdf0c",
+  "live_files": [
+    {
+      "path": "dist/index.html",
+      "git_blob": "d1aba21a32879e668ae22156cfb5092c8202c852"
+    },
+    {
+      "path": "dist/assets/index-teddy-vault-perf-v2.js",
+      "git_blob": "9b53898c7de2e9f832015d8aa5f2a5709f32d621"
+    },
+    {
+      "path": "dist/assets/main-teddy-vault-perf-v2.js",
+      "git_blob": "fc58042ded57b28bc0113c45ff7bcaafd445c759"
+    },
+    {
+      "path": "dist/assets/main-BA_0Nzhp.css",
+      "git_blob": "0c8aae2905948a4ad6b86c2f19a74923e7be2fef"
+    },
+    {
+      "path": "dist/manifest.webmanifest",
+      "git_blob": "9897045fb8a08b5f49180c3dafe6feb1a11d8ab1"
+    },
+    {
+      "path": "dist/captain-pause-menus.css",
+      "git_blob": "586864ff94a99c7470d1768bb10e7c5eea52930d"
+    },
+    {
+      "path": "dist/captain-gamepad.css",
+      "git_blob": "585b9e45148c1766b477ab7036e483185c68877c"
+    },
+    {
+      "path": "dist/captain-gamepad.js",
+      "git_blob": "79e1350da6ff80ef7623b659175d60adc4e64ba9"
+    },
+    {
+      "path": "dist/tesla-mode.js",
+      "git_blob": "b483b7f101c97711c41f10d42fbaf28d73ed11ef"
+    },
+    {
+      "path": "deployment-source/package.json",
+      "git_blob": "3f1fd5adbba005d383c7b7a0a3a71cf02a62d419"
+    },
+    {
+      "path": "deployment-source/vercel.json",
+      "git_blob": "7fb4c8c2c38ca04827a380343dbe0ea718ba37d3"
+    }
+  ],
+  "limitations": [
+    "Snapshot of publicly served output, not an editable React source reconstruction.",
+    "Deployment source file build.mjs was listed but its returned content was truncated; not saved as authoritative.",
+    "Image, video, and other binary assets remain served by immutable Vercel deployments, with Dropbox copies for selected approved packages.",
+    "Do not deploy this branch as the Rosie production application. Do not replace Teddy production until complete source and asset validation."
+  ]
+}
