@@ -351,6 +351,8 @@ export function updateRun(s, dt, up = false, down = false) {
     // of stopping dead (the entering branch at the top of updateRun
     // advances it and scores the run). A hull loss still ends at once.
     if (s.hull > 0 && s.exitGateX != null && s.enterTime == null) {
+      // The gate animation is presentation time, not part of the run clock.
+      s.time = Math.min(s.duration || RUN_DURATION, s.time);
       s.enterTime = 0; s.enterProgress = 0; s.enterSlide = 0;
       s.events.push({ type: "exit-enter", x: DRILL_ANCHOR, y: s.y });
     } else {
