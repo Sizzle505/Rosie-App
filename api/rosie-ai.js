@@ -61,7 +61,7 @@ export default async function handler(req, res) {
   }
   // TeddyVerse shares this service; its client tags requests so the answer
   // is voiced by The Magnificent Teddy instead of Madame Rosie.
-  const pet = body.pet === "teddy" ? "teddy" : "rosie";
+  const pet = body.pet === "teddy" ? "teddy" : body.pet === "lilo" ? "lilo" : "rosie";
   if (!throttle(req)) return putJson(res, 429, { error: "too_many_requests" });
 
   const key = process.env.VENICE_API_KEY;
