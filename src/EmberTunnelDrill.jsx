@@ -307,6 +307,7 @@ function playBossAudio(context,kind){
   }catch(_){}
 }
 const TUNNEL_OPENING_VIDEO="/ember-drill/rosie-tunnel-opening.mp4";
+const TUNNEL_OPENING_VIDEO_DESKTOP="/ember-drill/rosie-tunnel-opening-desktop.mp4";
 const TUNNEL_OPENING_SEEN="rosieTunnelOpeningSeen20261123V2";
 const TUNNEL_DESKTOP_INTRO_SEEN="rosieTunnelDesktopBriefingSeen20261226";
 const TUNNEL_DESKTOP_INTRO="/briefings/tunnel-desktop.webp";
@@ -1195,7 +1196,7 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
               </div>
             </div>}
             <video ref={introVideoRef} className="ember-opening-film"
-              src={TUNNEL_OPENING_VIDEO} preload={desktopIntro?"metadata":"auto"} playsInline
+              src={desktopIntro?TUNNEL_OPENING_VIDEO_DESKTOP:TUNNEL_OPENING_VIDEO} preload={desktopIntro?"metadata":"auto"} playsInline
               style={desktopIntro&&introPhase==="ready"?{visibility:"hidden"}:undefined}
               controls={false} autoPlay={false} loop={false} muted={!soundOn}
               onLoadedMetadata={()=>{if(introPhase==="ready"&&!desktopIntro)holdOpeningTitle();}}
