@@ -133,6 +133,17 @@ function recognizableWords(value) {
   return new Set((value.toLowerCase().match(/[a-z]{3,}/g) ?? []).filter(word => !small.has(word)));
 }
 
+// Common poetic synonyms for frequent subjects. A haiku about "sunrise"
+// that says "dawn" is on-topic; the verbatim-stem gate alone rejected
+// exactly those poems, which is why a few ordinary subjects could never
+// generate at all while others worked.
+const TOPIC_SYNONYMS = { sunrise:["dawn","sun","morning"], sunset:["dusk","sun","evening"], ocean:["sea","wave","waves"], sea:["ocean","waves"], garden:["flowers","flower","soil","plants","blooms"], rain:["drizzle","storm"], rainy:["rain","drizzle"], snow:["frost","winter"], winter:["snow","frost"], cheese:["cheddar","brie"], cat:["kitten","kitty"], dog:["puppy"], moon:["moonlight"] };
+function expandedAnchors(anchors) {
+  const out = new Set(anchors);
+  for (const a of anchors) for (const s of TOPIC_SYNONYMS[a] || []) out.add(s);
+  return out;
+}
+
 function topicConcepts(topic) {
   const generic = new Set(["red","blue","green","white","black","big","little","small","large","falls","thoughts","smells","looks","feels","great","very","really","more","much","just","long"]);
   return new Set([...recognizableWords(topic)].filter(word=>!generic.has(word)));
@@ -267,7 +278,7 @@ function composeScene(scene, topic) {
   const options = (key) => Array.isArray(scene[key]) ? [...new Set(scene[key].slice(0,8)
     .filter(x=>typeof x==="string").map(x=>x.trim())
     .filter(x=>x.length > 0 && x.length <= 42 && /^[a-zA-Z'’ -]+$/.test(x)))]:[];
-  const anchors = topicConcepts(topic);
+  const anchors = expandedAnchors(topicConcepts(topic));
   const requirements = literalHeadConcepts(topic);
   if (!anchors.size) return null;
   // Never attach the visitor's nouns to an unrelated provider scene.
@@ -453,7 +464,7 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
 
     let best = null;
     let lastFormatError = null;
-    const anchors = topicConcepts(input.topic);
+    const anchors = expandedAnchors(topicConcepts(input.topic));
     const requirements = literalHeadConcepts(input.topic);
     // Literal scenes keep the two-head requirement below; any other topic is
     // recognizable when one principal concept survives in the poem. Requiring
