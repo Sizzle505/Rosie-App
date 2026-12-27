@@ -30,9 +30,17 @@ for (const [name,engine] of [['chromium',chromium],['webkit',webkit]]) {
     };step();
    }),duration);
    for(let i=0;i<expected.length;i++){
-    const samplesPromise=monitor(i===0?4900:1250);
+    // WebKit serializes the page promise and subsequent click, unlike
+    // Chromium. Start the monitor after the real click has returned so the
+    // transition is sampled rather than the preceding pose.
     if(i>0)await animated.getByRole('button',{name:'Whistle for another Madame Rosie pose'}).click();
-    const samples=await samplesPromise;
+    const samples=await monitor(i===0?4900:1800);
+    await animated.waitForFunction(({image,mirrored})=>{
+     const e=document.querySelector('.fortune-scene-rosie');
+     return e?.getAttribute('src').endsWith('/'+image+'.webp') && e.classList.contains('faces-right')===mirrored && !e.classList.contains('is-turning');
+    },{image:expected[i],mirrored:i===2},{timeout:8000});
+    await sprite.evaluate(e=>e.decode());
+    samples.push(...await monitor(200));
     const last=samples.at(-1);
     assert(last.src.endsWith('/'+expected[i]+'.webp'),name+' wrong pose '+i+' '+last.src);
     assert.equal(last.mirror,i===2,name+' mirrored pose mismatch');
