@@ -380,14 +380,17 @@ async function complete({ key, feature, prompt, signal, temperature, maxTokens }
 // already uses with its "still"/"now" timing tags, applied to the model's
 // own best draft instead of discarding a poem that misses by a syllable.
 const METER_FILLERS = ["still","now","just","even","ever","once","here","there","home","far","near","soft","sweet","bright","dark","warm","cool","cold","deep","wild","free","small","great","long","full","softly","gently","slowly","quietly","again","today","tonight","outside","inside","alone","always","never"];
+const METER_PHRASES = ["once more","at last","at dawn","at dusk","in spring","in the rain","no more","for now","as well","up high","down low","in time","at night","by day"];
 function repairMeterLocally(lines, anchors) {
+  const targets = [5, 7, 5];
   const out = [];
   for (let i = 0; i < 3; i++) {
     const line = lines[i];
-    const row = lineSyllableAssessment(line, [5,7,5][i]);
+    const row = lineSyllableAssessment(line, targets[i]);
     if (row.matches && row.confident) { out.push(line); continue; }
     const words = line.split(/\s+/).filter(Boolean);
     const candidates = [];
+    // One edit: drop a word, or add a filler word in any slot.
     for (let j = 0; j < words.length; j++) {
       if (words.length <= 2) break;
       candidates.push(words.filter((_, k) => k !== j).join(" "));
@@ -397,10 +400,27 @@ function repairMeterLocally(lines, anchors) {
       candidates.push([...words, filler].join(" "));
       if (words.length >= 2) candidates.push([...words.slice(0, -1), filler, words[words.length - 1]].join(" "));
     }
-    const lineAnchors = [...anchors].filter(a => recognizableWords(line).has(a));
+    // One edit: add a short phrase at either end.
+    for (const phrase of METER_PHRASES) {
+      candidates.push([phrase, ...words].join(" "));
+      candidates.push([...words, phrase].join(" "));
+    }
+    // Two edits: drop a word and add a filler, or drop two words.
+    for (let j = 0; j < words.length; j++) {
+      for (const filler of METER_FILLERS) {
+        const rest = words.filter((_, k) => k !== j);
+        candidates.push([filler, ...rest].join(" "));
+        candidates.push([...rest, filler].join(" "));
+      }
+      for (let k = j + 1; k < words.length; k++) {
+        if (words.length <= 3) break;
+        candidates.push(words.filter((_, m) => m !== j && m !== k).join(" "));
+      }
+    }
+    const lineAnchors = [...anchors].filter(a => anchorCount(line, new Set([a])) > 0);
     let chosen = null;
     for (const candidate of candidates) {
-      const check = lineSyllableAssessment(candidate, [5,7,5][i]);
+      const check = lineSyllableAssessment(candidate, targets[i]);
       if (!check.matches || !check.confident) continue;
       if (lineAnchors.length && !lineAnchors.every(a => anchorCount(candidate, new Set([a])) > 0)) continue;
       chosen = candidate;
@@ -410,6 +430,16 @@ function repairMeterLocally(lines, anchors) {
     out.push(chosen[0].toUpperCase() + chosen.slice(1));
   }
   return out;
+}
+
+function tryLocalRepair(candidateLines, anchors, requirements, threshold) {
+  const repairedLines = repairMeterLocally(candidateLines, anchors);
+  if (!repairedLines) return null;
+  const meter = meterAssessment(repairedLines);
+  if (!meter.verified) return null;
+  if (anchorCount(repairedLines.join(" "), anchors) < threshold) return null;
+  if (anchorCount(repairedLines.join(" "), requirements) < requirements.size) return null;
+  return { lines: repairedLines, revised: true, metre: "verified", counts: meter.counts };
 }
 
 export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }) {
@@ -476,6 +506,14 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
             overlap(poem) >= threshold && anchorCount(poem.lines.join(" "),requirements) >= requirements.size);
           if (topical) return topical;
         }
+        if (attempt === 2) for (const option of options) {
+          let candidateLines;
+          try { candidateLines = validateHaikuContent(option); } catch { continue; }
+          const candidateMeter = meterAssessment(candidateLines);
+          if (candidateMeter.verified || candidateMeter.score > 6) continue;
+          const repaired = tryLocalRepair(candidateLines, anchors, requirements, threshold);
+          if (repaired) return repaired;
+        }
         if (!usable) throw new RosieAIError("invalid_poem");
       } catch (error) {
         if (!(error instanceof RosieAIError)) throw error;
@@ -490,16 +528,9 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
     // One deterministic near-miss repair of the best draft before giving up:
     // a poem that misses by a syllable or two is edited, verified again by
     // the dictionary, and still has to pass the same topical gate.
-    if (best && !best.meter.verified && best.meter.score <= 4) {
-      const repairedLines = repairMeterLocally(best.lines, anchors);
-      if (repairedLines) {
-        const meter = meterAssessment(repairedLines);
-        if (meter.verified &&
-            anchorCount(repairedLines.join(" "), anchors) >= threshold &&
-            anchorCount(repairedLines.join(" "), requirements) >= requirements.size) {
-          return { lines: repairedLines, revised: true, metre: "verified", counts: meter.counts };
-        }
-      }
+    if (best && !best.meter.verified && best.meter.score <= 6) {
+      const repaired = tryLocalRepair(best.lines, anchors, requirements, threshold);
+      if (repaired) return repaired;
     }
     // Strict means strict: never publish a 6/6/6 poem as a 5/7/5 haiku.
     // A genuine generation failure is more honest than an inaccurately metered verse.
