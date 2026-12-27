@@ -103,7 +103,8 @@
     grid-column: 2 !important;
   }
   .app-shell.page-fortune .fortune-page .question-card {
-    grid-row: 1 !important;
+    /* The taller form must not push the left rail's omens below the fold. */
+    grid-row: 1 / span 2 !important;
     min-height: 0 !important;
     height: auto !important;
     padding: clamp(19px, 2vw, 31px) !important;
@@ -141,6 +142,7 @@
   .app-shell.page-fortune .fortune-page:has(.fortune-ticket) {
     grid-template-rows: min-content min-content auto !important;
   }
+  .app-shell.page-fortune .fortune-page:has(.fortune-ticket) .question-card { grid-row: 1 !important; }
   .app-shell.page-fortune .fortune-page:has(.fortune-ticket) .machine { grid-row: 1 / span 2 !important; }
   .app-shell.page-fortune .fortune-page:has(.fortune-ticket) .bottom-omens { grid-row: 3 !important; }
   .app-shell.page-fortune .fortune-page .fortune-ticket { grid-row: 2 !important; align-self: start !important; }
