@@ -4855,17 +4855,21 @@ function App() {
     reshufflePrompts();
     const started = Date.now();
     let result = fallback;
-    try {
-      const generated = await generateRosieText({ feature: "oracle", question: askedQuestion });
-      if (typeof generated.text !== "string" || !generated.text.trim()) throw new Error("Invalid fortune");
-      result = {
-        id: generated.id || `ai-${Date.now()}`,
-        tone: ["positive", "uncertain", "negative"].includes(generated.tone) ? generated.tone : "uncertain",
-        text: generated.text.trim(),
-        source: "ai"
-      };
-    } catch {
-      // The crystal ball still works even if Venice is unavailable.
+    // One quiet retry before falling back to the collection, so a transient
+    // AI miss does not silently swap a generated fortune for a canned one.
+    for (let attempt = 0; attempt < 2 && result === fallback; attempt++) {
+      try {
+        const generated = await generateRosieText({ feature: "oracle", question: askedQuestion });
+        if (typeof generated.text !== "string" || !generated.text.trim()) throw new Error("Invalid fortune");
+        result = {
+          id: generated.id || `ai-${Date.now()}`,
+          tone: ["positive", "uncertain", "negative"].includes(generated.tone) ? generated.tone : "uncertain",
+          text: generated.text.trim(),
+          source: "ai"
+        };
+      } catch {
+        // The crystal ball still works even if Venice is unavailable.
+      }
     }
     if (requestId !== fortuneRequestRef.current) return;
     const delay = Math.max(0, 1350 + secureIndex(650) - (Date.now() - started));

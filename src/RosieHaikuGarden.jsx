@@ -335,15 +335,28 @@ export default function RosieHaikuGarden({ onNavigate }) {
     setIsComposing(true);
     announce("Rosie is composing a new haiku about your subject…");
     try {
-      const created = await generateRosieText(
-        { feature: "haiku", topic: subject, mood, variation: nextVariation },
-        27000
-      );
-      if (sequence !== composeSequenceRef.current) return;
-      if (!Array.isArray(created.lines) || created.lines.length !== 3 ||
-          created.lines.some(line => typeof line !== "string" || !line.trim())) {
-        throw new Error("invalid_poem");
+      // The AI service still misses on a single request often enough to feel
+      // broken, so compose retries quietly with a fresh variation before
+      // surfacing an error. Each attempt is independent and usually succeeds.
+      let created = null;
+      let lastError = null;
+      for (let attempt = 0; attempt < 3 && !created; attempt++) {
+        try {
+          const result = await generateRosieText(
+            { feature: "haiku", topic: subject, mood, variation: nextVariation + attempt },
+            27000
+          );
+          if (!Array.isArray(result.lines) || result.lines.length !== 3 ||
+              result.lines.some(line => typeof line !== "string" || !line.trim())) {
+            throw new Error("invalid_poem");
+          }
+          created = result;
+        } catch (error) {
+          lastError = error;
+        }
+        if (sequence !== composeSequenceRef.current) return;
       }
+      if (!created) throw lastError || new Error("invalid_poem");
       setPoem({
         ...metadata, id: created.id || `ai-${Date.now()}`,
         lines: created.lines, title: `On ${subject}`, source: "ai",
