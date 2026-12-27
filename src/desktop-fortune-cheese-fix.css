@@ -18,7 +18,7 @@
     padding: 76px 0 28px !important;
     position: relative !important;
     top: auto !important;
-    min-height: 100dvh;
+    min-height: 0 !important;
     overflow: visible !important;
   }
   .app-shell.page-fortune .fortune-page .fortune-console { display: contents !important; }
@@ -82,7 +82,10 @@
   .app-shell.page-fortune .fortune-page .quick-row { margin-top: 18px !important; }
   .app-shell.page-fortune .fortune-page .console-foot,
   .app-shell.page-fortune .fortune-page .console-foot button,
-  .app-shell.page-fortune .fortune-page .console-foot strong { color: #e6cda1 !important; }
+  .app-shell.page-fortune .fortune-page .console-foot strong { color: #e6cda1 !important; font-size: clamp(10px,.8vw,13px) !important; }
+  .app-shell.page-fortune .fortune-page .omen-title { font-size: 10px !important; }
+  .app-shell.page-fortune .fortune-page .omen-grid small { color: #e2bd84 !important; font-size: 9px !important; }
+  .app-shell.page-fortune .fortune-page .omen-grid strong { font-size: clamp(14px, 1.1vw, 18px) !important; }
   .app-shell.page-fortune .fortune-page .bottom-omens {
     position: relative !important;
     inset: auto !important;
@@ -126,7 +129,7 @@
     --cheese-gap: clamp(12px, 1.1vw, 20px);
     --cheese-dossier: clamp(230px, 19vw, 310px);
     --cheese-examiner: clamp(260px, 24vw, 380px);
-    --cheese-center: min(calc(100% - var(--cheese-dossier) - var(--cheese-examiner) - 2 * var(--cheese-gap)), calc(100dvh - 165px), 720px);
+    --cheese-center: min(calc(100% - var(--cheese-dossier) - var(--cheese-examiner) - 2 * var(--cheese-gap)), calc(100dvh - 220px), 720px);
     display: grid !important;
     grid-template-columns: var(--cheese-dossier) minmax(0, var(--cheese-center)) var(--cheese-examiner) !important;
     grid-template-rows: auto !important;
@@ -193,6 +196,21 @@
   .app-shell.page-cheese .cheese-exam-portrait { height: clamp(128px, 20dvh, 218px) !important; }
   .app-shell.page-cheese .cheese-exam-title h1 { font-size: clamp(23px, 2vw, 32px) !important; }
   .app-shell.page-cheese .cheese-exam-title > p { color: #53331f !important; }
+  .app-shell.page-cheese .cheese-exam-title .cheese-exam-actions {
+    grid-template-columns: repeat(3,minmax(0,1fr)) !important;
+    gap: 3px !important;
+  }
+  .app-shell.page-cheese .cheese-exam-title .cheese-exam-actions button {
+    padding: 5px 2px !important;
+    font-size: clamp(9px,.8vw,11px) !important;
+    letter-spacing: 0 !important;
+    gap: 2px !important;
+  }
+  .app-shell.page-cheese .cheese-exam-title .cheese-exam-actions .cheese-action-reset {
+    flex-direction: column !important;
+    line-height: 1 !important;
+  }
+  .app-shell.page-cheese .cheese-exam-title .cheese-action-reset .cheese-action-symbol { width: 12px !important; height: 12px !important; }
   .app-shell.page-cheese .cheese-exam-title .cheese-eyebrow { color: #663b20 !important; }
   .app-shell.page-cheese .cheese-examiner-rail .rosie-reaction {
     display: flex !important;
@@ -227,6 +245,6 @@
 /* For a very short workstation, scroll the whole page rather than hiding a rail. */
 @media (min-width: 1180px) and (hover: hover) and (pointer: fine) and (max-height: 740px) {
   .app-shell.page-cheese .cheese-desktop-layout {
-    --cheese-center: min(calc(100% - var(--cheese-dossier) - var(--cheese-examiner) - 2 * var(--cheese-gap)), max(440px, calc(100dvh - 165px)), 720px);
+    --cheese-center: min(calc(100% - var(--cheese-dossier) - var(--cheese-examiner) - 2 * var(--cheese-gap)), max(440px, calc(100dvh - 220px)), 720px);
   }
 }

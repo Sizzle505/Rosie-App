@@ -802,17 +802,22 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  justify-content: center;
+  gap: 12px;
+  padding: 8px 10px;
   box-sizing: border-box;
-  background: #080d20;
+  background: radial-gradient(ellipse at center,#24213a,#080d20 76%);
+  container-type: size;
 }
 .ember-desktop-intro-art {
   display: block;
-  flex: 1 1 0;
+  flex: 0 1 auto;
   width: 100%;
+  width: min(100%, calc((100cqh - 54px) * 16 / 9));
   min-height: 0;
-  height: 0;
+  max-height: calc(100% - 54px);
+  height: auto;
+  aspect-ratio: 16 / 9;
   object-fit: contain;
   object-position: center;
 }

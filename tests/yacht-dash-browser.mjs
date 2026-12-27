@@ -162,6 +162,7 @@ async function desktopLayouts(){
      assert.ok(Math.abs(right.y-center.y)<=8,"Examiner must align with the board");
      assert.equal(layout.cards.length,16);
      assert.ok(layout.cards.every(p=>Math.abs(p.w-p.h)<3),"All 16 cards must stay square");
+     assert.ok(layout.cards.every(p=>p.bottom<=height+3),"All 16 cards must fit within standard desktop viewport");
      const copy=layout.panels[3],portrait=layout.panels[4];
      assert.ok(copy.y>=portrait.bottom-1&&copy.bottom<=right.bottom+2,"Examiner reaction copy must fit beneath portrait");
      assert.ok(copy.bottom<=height+3,"Examiner reaction copy must remain visible without scrolling at standard desktop sizes");
