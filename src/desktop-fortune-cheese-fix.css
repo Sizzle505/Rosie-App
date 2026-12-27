@@ -76,12 +76,48 @@
      Fit both independent assets to the stage HEIGHT, respecting their native
      aspect ratios. Leave room above ears and between muzzle and crystal. */
   .app-shell.page-fortune .fortune-page .machine .stage .fortune-scene-rosie {
+    /* Center by layout, not by an animated transform. Safari may paint the
+       underlying transform during a pose swap or animation restart; that can
+       move the image by half its width. Every frame now has the same anchor. */
+    left: 0 !important;
+    right: 0 !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+    translate: none !important;
     width: auto !important;
     height: 91% !important;
     max-height: 91% !important;
     max-width: 88% !important;
     bottom: 5% !important;
     object-fit: contain !important;
+    transform: none;
+    animation: desktopOracleBreath 4.8s ease-in-out infinite;
+  }
+  .app-shell.page-fortune .fortune-page .machine .stage .fortune-scene-rosie.faces-right {
+    transform: scaleX(-1);
+    animation: desktopOracleBreathRight 4.8s ease-in-out infinite;
+  }
+  .app-shell.page-fortune .fortune-page .machine .stage .fortune-scene-rosie.is-turning {
+    animation: desktopOracleTurn .76s ease-in-out both;
+  }
+  .app-shell.page-fortune .fortune-page .machine .stage .fortune-scene-rosie.faces-right.is-turning {
+    animation: desktopOracleTurnRight .76s ease-in-out both;
+  }
+  @keyframes desktopOracleBreath {
+    0%,100% { transform: none; }
+    50% { transform: translateY(-3px) scale(1.012); }
+  }
+  @keyframes desktopOracleBreathRight {
+    0%,100% { transform: scaleX(-1); }
+    50% { transform: translateY(-3px) scaleX(-1) scale(1.012); }
+  }
+  @keyframes desktopOracleTurn {
+    0%,100% { transform: none; opacity: 1; }
+    50% { transform: rotate(-5deg) scale(.94); opacity: .75; }
+  }
+  @keyframes desktopOracleTurnRight {
+    0%,100% { transform: scaleX(-1); opacity: 1; }
+    50% { transform: scaleX(-1) rotate(-5deg) scale(.94); opacity: .75; }
   }
   .app-shell.page-fortune .fortune-page .machine .stage .fortune-scene-ball {
     width: auto !important;

@@ -7,6 +7,42 @@ const url=process.env.ROSIE_QA_URL||'http://127.0.0.1:4173';
 for (const [name,engine] of [['chromium',chromium],['webkit',webkit]]) {
  const browser=await engine.launch({headless:true});
  try {
+  // A static reduced-motion screenshot missed the real Safari failure. Exercise
+  // normal animation, each whistle-triggered pose, mirrored orientation, and
+  // the transient frames when an animation is replaced.
+  const animated=await browser.newPage({viewport:{width:1536,height:880},reducedMotion:'no-preference'});
+  try {
+   await animated.goto(url+'/#fortune',{waitUntil:'domcontentloaded'});
+   await animated.locator('.loading-screen-hidden').waitFor({state:'attached',timeout:25000});
+   const sprite=animated.locator('.fortune-scene-rosie');
+   await sprite.waitFor({state:'visible'});
+   await sprite.evaluate(e=>e.decode());
+   const expected=['rosie-oracle','rosie-mysterious','rosie-mysterious','rosie-wise','rosie-curious','rosie-knowing','rosie-revelation'];
+   const history=[];
+   const monitor=duration=>animated.evaluate(duration=>new Promise(resolve=>{
+    const start=performance.now(),samples=[];
+    const step=()=>{
+     const scene=document.querySelector('.fortune-layer-scene').getBoundingClientRect();
+     const rosie=document.querySelector('.fortune-scene-rosie');
+     const r=rosie.getBoundingClientRect(),b=document.querySelector('.fortune-scene-ball').getBoundingClientRect();
+     samples.push({x:Math.abs(r.x+r.width/2-(scene.x+scene.width/2)),ballX:Math.abs(r.x+r.width/2-(b.x+b.width/2)),top:r.top-scene.top,bottom:scene.bottom-r.bottom,src:rosie.getAttribute('src'),mirror:rosie.classList.contains('faces-right')});
+     if(performance.now()-start<duration)requestAnimationFrame(step);else resolve(samples);
+    };step();
+   }),duration);
+   for(let i=0;i<expected.length;i++){
+    const samplesPromise=monitor(i===0?4900:1250);
+    if(i>0)await animated.getByRole('button',{name:'Whistle for another Madame Rosie pose'}).click();
+    const samples=await samplesPromise;
+    const last=samples.at(-1);
+    assert(last.src.endsWith('/'+expected[i]+'.webp'),name+' wrong pose '+i+' '+last.src);
+    assert.equal(last.mirror,i===2,name+' mirrored pose mismatch');
+    assert(samples.every(v=>v.x<18 && v.ballX<18 && v.top>=-2 && v.bottom>=-2),name+' pose lost registration during animation '+i+' '+JSON.stringify(samples.find(v=>v.x>=18||v.ballX>=18||v.top< -2||v.bottom< -2)));
+    history.push({pose:expected[i],mirror:last.mirror,maxHorizontalDrift:Math.max(...samples.map(v=>v.x)),minHeadroom:Math.min(...samples.map(v=>v.top))});
+    await animated.screenshot({path:out+'/'+name+'-fortune-pose-'+i+'.png'});
+   }
+   console.log('FORTUNE_ALL_POSES',name,JSON.stringify(history));
+  }finally{await animated.close();}
+
   for(const [width,height] of [[1366,768],[1536,880],[1920,1080],[2560,1080]]) {
    const page=await browser.newPage({viewport:{width,height},reducedMotion:'reduce'});
    try {
