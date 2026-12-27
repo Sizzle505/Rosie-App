@@ -374,6 +374,44 @@ async function complete({ key, feature, prompt, signal, temperature, maxTokens }
   return parseJson(data?.choices?.[0]?.message?.content);
 }
 
+// Deterministic last resort for near-miss drafts: one small edit per line
+// (drop a word, or add a common filler) chosen only when the pronunciation
+// dictionary verifies the result. This is the same trick the scene composer
+// already uses with its "still"/"now" timing tags, applied to the model's
+// own best draft instead of discarding a poem that misses by a syllable.
+const METER_FILLERS = ["still","now","just","even","ever","once","here","there","home","far","near","soft","sweet","bright","dark","warm","cool","cold","deep","wild","free","small","great","long","full","softly","gently","slowly","quietly","again","today","tonight","outside","inside","alone","always","never"];
+function repairMeterLocally(lines, anchors) {
+  const out = [];
+  for (let i = 0; i < 3; i++) {
+    const line = lines[i];
+    const row = lineSyllableAssessment(line, [5,7,5][i]);
+    if (row.matches && row.confident) { out.push(line); continue; }
+    const words = line.split(/\s+/).filter(Boolean);
+    const candidates = [];
+    for (let j = 0; j < words.length; j++) {
+      if (words.length <= 2) break;
+      candidates.push(words.filter((_, k) => k !== j).join(" "));
+    }
+    for (const filler of METER_FILLERS) {
+      candidates.push([filler, ...words].join(" "));
+      candidates.push([...words, filler].join(" "));
+      if (words.length >= 2) candidates.push([...words.slice(0, -1), filler, words[words.length - 1]].join(" "));
+    }
+    const lineAnchors = [...anchors].filter(a => recognizableWords(line).has(a));
+    let chosen = null;
+    for (const candidate of candidates) {
+      const check = lineSyllableAssessment(candidate, [5,7,5][i]);
+      if (!check.matches || !check.confident) continue;
+      if (lineAnchors.length && !lineAnchors.every(a => anchorCount(candidate, new Set([a])) > 0)) continue;
+      chosen = candidate;
+      break;
+    }
+    if (!chosen) return null;
+    out.push(chosen[0].toUpperCase() + chosen.slice(1));
+  }
+  return out;
+}
+
 export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), feature === "haiku" ? 26000 : 17500);
@@ -447,6 +485,20 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
         }
         lastFormatError = error;
         // Best poem survives a malformed revision; don't lose an original.
+      }
+    }
+    // One deterministic near-miss repair of the best draft before giving up:
+    // a poem that misses by a syllable or two is edited, verified again by
+    // the dictionary, and still has to pass the same topical gate.
+    if (best && !best.meter.verified && best.meter.score <= 4) {
+      const repairedLines = repairMeterLocally(best.lines, anchors);
+      if (repairedLines) {
+        const meter = meterAssessment(repairedLines);
+        if (meter.verified &&
+            anchorCount(repairedLines.join(" "), anchors) >= threshold &&
+            anchorCount(repairedLines.join(" "), requirements) >= requirements.size) {
+          return { lines: repairedLines, revised: true, metre: "verified", counts: meter.counts };
+        }
       }
     }
     // Strict means strict: never publish a 6/6/6 poem as a 5/7/5 haiku.
