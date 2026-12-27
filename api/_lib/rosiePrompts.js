@@ -3,8 +3,8 @@ import { liloPersonaFor, rosiePersonaFor, teddyPersonaFor } from "./rosiePersona
 const DISPOSITIONS = Object.freeze({
   zen: "Zen Master: calm, observant and poetic; vivid stillness rather than vague platitudes.",
   savage: "Shiba Sass: dry, mischievous and discerning, never gratuitously mean.",
-  sweet: "Affectionate: intimate, moving and understated, without saccharine clichés.",
-  existential: "Existential: quietly philosophical, curious, wry, and surprising."
+  sweet: "Affectionate: intimate, moving and understated, without saccharine clichés — in plain, tender, everyday words, not flowery ones.",
+  existential: "Existential: quietly philosophical, curious, wry, and surprising — but in plain, concrete, everyday words. Philosophical in thought, never in vocabulary: no abstract Latinate nouns (no existence, eternity, consciousness, infinity, oblivion), only short common words a dog could actually think in."
 });
 
 const POEM_OUTPUT = 'Output ONLY a JSON object of this shape: {"lines":["first line","second line","third line"]}. No markdown or commentary.';
