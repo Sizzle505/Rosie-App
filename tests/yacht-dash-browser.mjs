@@ -98,11 +98,17 @@ async function desktop(){
   await pad(page,[9]);await visible(menu);await pad(page,[1]);await visible(picker.first());
   // Fresh page clears prior cabinet/fullscreen ownership.
   await page.goto("about:blank");await enter(page);
-  const drill=tunnel(page);await drill.locator(".ember-expedition-launch").scrollIntoViewIfNeeded();
-  await drill.locator(".ember-expedition-launch").focus();
+  const drill=tunnel(page);
+  const intro=drill.locator(".ember-desktop-intro");
+  await intro.scrollIntoViewIfNeeded();await visible(intro);
+  const introArt=intro.locator("img");await introArt.evaluate(el=>el.decode());
+  assert.match(await introArt.evaluate(el=>el.currentSrc),/tunnel-desktop\.webp$/);
+  assert.ok(await introArt.evaluate(el=>el.naturalWidth>el.naturalHeight),"Desktop introduction must use landscape art");
+  await page.screenshot({path:folder+"/desktop-tunnel-opening.png"});
+  await intro.getByRole("button",{name:"BEGIN MISSION"}).focus();
   await page.waitForSelector(".ember-suite[data-gamepad=connected]");
-  await pad(page,[0]);await visible(brief(page));await page.locator("dialog[data-gamepad=connected]").waitFor();
   await pad(page,[0]);await visible(drill.getByRole("button",{name:"Pause run"}));
+  assert.equal(await brief(page).count(),0,"Desktop intro must not repeat the briefing");
   await fps(page,"Tunnel Drill",false);
   await pad(page,[9]);menu=drill.locator(".captain-pause-menu");await visible(menu);
   await pad(page,[5]);assert.equal(await page.evaluate(()=>document.activeElement.textContent),"RETRY");
@@ -124,4 +130,45 @@ async function desktop(){
   console.log("CAPTAIN_REMOTE_SMOKE",JSON.stringify({briefings:true,yacht:true,kuroi:true,tunnel:true,cosmic:true,menu:true}));
  }finally{await context.close();}
 }
-try{await phone();await desktop();}finally{await browser.close();await writeFile(folder+"/frame-rate.json",JSON.stringify(results,null,2));}
+async function desktopLayouts(){
+ const root=address.split("#")[0];
+ for(const [width,height] of [[1366,768],[1920,1080],[2560,1080]]){
+  const context=await browser.newContext({viewport:{width,height},reducedMotion:"reduce"});
+  try{
+   const page=await context.newPage();
+   for(const route of ["fortune","cheese"]){
+    await page.goto(root+"#"+route,{waitUntil:"domcontentloaded"});
+    await page.locator(".loading-screen-hidden").waitFor({state:"attached",timeout:25000});
+    const selectors=route==="fortune"?[".machine",".question-card",".bottom-omens"]:[".cheese-left-rail",".cheese-game-frame",".cheese-examiner-rail",".reaction-copy",".rosie-reaction-portrait"];
+    for(const selector of selectors)await visible(page.locator(selector).first());
+    await page.evaluate(()=>document.fonts.ready);
+    const layout=await page.evaluate(selectors=>{
+      const box=(e)=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom,position:getComputedStyle(e).position}};
+      return {panels:selectors.map(sel=>box(document.querySelector(sel))),cards:[...document.querySelectorAll(".cheese-card")].map(box),overflow:document.documentElement.scrollWidth-innerWidth};
+    },selectors);
+    console.log("DESKTOP_PAGE_LAYOUT",JSON.stringify({route,width,height,...layout}));
+    await page.screenshot({path:folder+"/"+route+"-"+width+"x"+height+".png",animations:"disabled",fullPage:true});
+    const [left,center,right]=layout.panels;
+    assert.ok(layout.overflow<=3,route+" must not horizontally overflow");
+    assert.ok(layout.panels.every(p=>p.x>=-1&&p.right<=width+1),route+" panels must stay within viewport");
+    assert.ok(Math.abs(left.y-center.y)<=8,route+" primary panels must align at the top");
+    assert.ok(left.right<=center.x+1,route+" left and center panels overlap");
+    assert.notEqual(left.position,"fixed");assert.notEqual(center.position,"fixed");
+    if(route==="fortune"){
+     assert.ok(right.y>=left.bottom-1,"Omens must be below the cabinet");
+     assert.ok(Math.abs(right.x-left.x)<4&&Math.abs(right.w-left.w)<4,"Omens must align with the cabinet");
+    }else{
+     assert.ok(center.right<=right.x+1,"Cheese columns overlap");
+     assert.ok(Math.abs(right.y-center.y)<=8,"Examiner must align with the board");
+     assert.equal(layout.cards.length,16);
+     assert.ok(layout.cards.every(p=>Math.abs(p.w-p.h)<3),"All 16 cards must stay square");
+     const copy=layout.panels[3],portrait=layout.panels[4];
+     assert.ok(copy.y>=portrait.bottom-1&&copy.bottom<=right.bottom+2,"Examiner reaction copy must fit beneath portrait");
+     assert.ok(copy.bottom<=height+3,"Examiner reaction copy must remain visible without scrolling at standard desktop sizes");
+    }
+   }
+  }finally{await context.close()}
+ }
+}
+try{await desktopLayouts();await phone();await desktop();}finally{await browser.close();await writeFile(folder+"/frame-rate.json",JSON.stringify(results,null,2));}
+

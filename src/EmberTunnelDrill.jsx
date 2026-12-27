@@ -308,6 +308,9 @@ function playBossAudio(context,kind){
 }
 const TUNNEL_OPENING_VIDEO="/ember-drill/rosie-tunnel-opening.mp4";
 const TUNNEL_OPENING_SEEN="rosieTunnelOpeningSeen20261123V2";
+const TUNNEL_DESKTOP_INTRO_SEEN="rosieTunnelDesktopBriefingSeen20261226";
+const TUNNEL_DESKTOP_INTRO="/briefings/tunnel-desktop.webp";
+const isDesktopTunnelIntro=()=>typeof window!=="undefined"&&window.matchMedia("(min-width: 900px) and (hover: hover) and (pointer: fine)").matches;
 export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, exitGameFullscreen }) {
   const gamepadRoot=useRef(null),gamepadHandler=useRef(null),gamepadPitch=useRef(0);
   const [victoryTarget,setVictoryTarget]=useState(null);
@@ -322,8 +325,15 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
   const [mode,setMode]=useState("idle");
   const introVideoRef=useRef(null);
   const introExitTimer=useRef(null);
+  const [desktopIntro,setDesktopIntro]=useState(isDesktopTunnelIntro);
+  useEffect(()=>{
+    const query=window.matchMedia("(min-width: 900px) and (hover: hover) and (pointer: fine)");
+    const change=()=>setDesktopIntro(query.matches);
+    query.addEventListener?.("change",change);
+    return ()=>query.removeEventListener?.("change",change);
+  },[]);
   const [introOpen,setIntroOpen]=useState(()=>{
-    try{return localStorage.getItem(TUNNEL_OPENING_SEEN)!=="1"}catch{return true}
+    try{return localStorage.getItem(isDesktopTunnelIntro()?TUNNEL_DESKTOP_INTRO_SEEN:TUNNEL_OPENING_SEEN)!=="1"}catch{return true}
   });
   // ready: held final title before playback; playing: one complete run;
   // finished: held final title until another tap; leaving: fade into Barkroot.
@@ -337,7 +347,7 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
     if(video){video.pause();video.currentTime=0;}
     setIntroOpen(false);setIntroPhase("ready");setIntroFrameReady(false);
     window.dispatchEvent(new CustomEvent("rosieverse:music:cinematic",{detail:{active:false}}));
-    try{localStorage.setItem(TUNNEL_OPENING_SEEN,"1")}catch{}
+    try{localStorage.setItem(desktopIntro?TUNNEL_DESKTOP_INTRO_SEEN:TUNNEL_OPENING_SEEN,"1")}catch{}
   }
   function openOpening(){
     if(modeRef.current!=="idle"&&modeRef.current!=="ended")return;
@@ -375,6 +385,9 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
     video?.pause();
     // Start the FIRST world immediately behind the fading title, not the menu.
     setIntroPhase("leaving");
+    // On desktop the approved landscape briefing is the opening cover itself.
+    // Do not show the identical art again after the player has chosen Begin.
+    if(desktopIntro)window.RosieBriefing?.markSeen?.("tunnel");
     start(0,{preserveOpening:true});
     introExitTimer.current=window.setTimeout(()=>{
       introExitTimer.current=null;
@@ -990,6 +1003,12 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
     const step=api.menuStep(frameInput),confirm=api.confirm(frameInput),back=api.back(frameInput);
     if(introOpen){
       gamepadPitch.current=0;
+      if(desktopIntro&&introPhase==="ready"){
+        if(pressed.x&&!introError){playOpening();return;}
+        if(back){finishOpening();return;}
+        if(step||confirm)api.menu(frameInput,gamepadRoot.current?.querySelector(".ember-desktop-intro-actions"));
+        return;
+      }
       if(back||pressed.x){finishOpening();return;}
       if(confirm){if(introPhase==="ready"&&!introError)playOpening();else if(introPhase==="finished"||introError)finishOpening();}
       return;
@@ -1168,10 +1187,18 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
 
         {introOpen&&<div className={"ember-opening-cover is-"+introPhase} role="dialog" aria-modal="true" aria-label="Tunnel Drill opening film">
           <div className="ember-opening-media">
+            {desktopIntro&&introPhase==="ready"&&<div className="ember-desktop-intro">
+              <img className="ember-desktop-intro-art" src={TUNNEL_DESKTOP_INTRO} alt="The Lost City of Canis Aeterna — Tunnel Drill mission and desktop controls" />
+              <div className="ember-desktop-intro-actions" role="group" aria-label="Tunnel Drill opening options">
+                <button type="button" data-gamepad onClick={finishOpening}>BEGIN MISSION</button>
+                <button type="button" data-gamepad disabled={introError} onClick={playOpening}>WATCH OPENING FILM</button>
+              </div>
+            </div>}
             <video ref={introVideoRef} className="ember-opening-film"
-              src={TUNNEL_OPENING_VIDEO} preload="auto" playsInline
+              src={TUNNEL_OPENING_VIDEO} preload={desktopIntro?"metadata":"auto"} playsInline
+              style={desktopIntro&&introPhase==="ready"?{visibility:"hidden"}:undefined}
               controls={false} autoPlay={false} loop={false} muted={!soundOn}
-              onLoadedMetadata={()=>{if(introPhase==="ready")holdOpeningTitle();}}
+              onLoadedMetadata={()=>{if(introPhase==="ready"&&!desktopIntro)holdOpeningTitle();}}
               onSeeked={()=>{if(introPhase==="ready"||introPhase==="finished")setIntroFrameReady(true);}}
               onPlay={()=>window.dispatchEvent(new CustomEvent("rosieverse:music:cinematic",{detail:{active:true}}))}
               onEnded={()=>{
@@ -1180,17 +1207,17 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
               }}
               onError={()=>setIntroError(true)}
               aria-label="Rosie discovers the Lost Dog City and its five underground kingdoms" />
-            {!introFrameReady&&introPhase==="ready"&&<div className="ember-opening-loading" aria-hidden="true">
+            {!desktopIntro&&!introFrameReady&&introPhase==="ready"&&<div className="ember-opening-loading" aria-hidden="true">
               <small>CAPTAIN ROSIE</small><strong>TUNNEL DRILL</strong><span>THE LOST DOG CITY</span>
             </div>}
             {introPhase==="finished"&&<button type="button" className="ember-opening-continue"
               onClick={finishOpening} aria-label="Enter Barkroot Passage">
-              <span>TOUCH ANYWHERE TO BEGIN</span>
+              <span>{desktopIntro?"CLICK TO BEGIN":"TOUCH ANYWHERE TO BEGIN"}</span>
             </button>}
-            {introError&&<p className="ember-opening-error" role="status">The film is unavailable. Skip to enter Barkroot Passage.</p>}
-            {introPhase==="ready"&&!introError&&<button type="button" className="ember-opening-play"
+            {introError&&!(desktopIntro&&introPhase==="ready")&&<p className="ember-opening-error" role="status">The film is unavailable. Skip to enter Barkroot Passage.</p>}
+            {!desktopIntro&&introPhase==="ready"&&!introError&&<button type="button" className="ember-opening-play"
               onClick={playOpening} aria-label="Play the opening film from the beginning" title="Play opening"><img src="/ember-drill/console-v1/opening-play.webp" alt=""/></button>}
-            {introPhase!=="leaving"&&introPhase!=="finished"&&<button type="button"
+            {!(desktopIntro&&introPhase==="ready")&&introPhase!=="leaving"&&introPhase!=="finished"&&<button type="button"
               className="ember-opening-skip" onClick={finishOpening} aria-label="Skip opening and begin the first level">
               SKIP
             </button>}
@@ -1238,3 +1265,4 @@ export default function EmberTunnelDrill({ soundOn=true, requestGameFullscreen, 
     </section>
   );
 }
+

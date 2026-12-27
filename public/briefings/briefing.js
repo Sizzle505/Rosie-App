@@ -4,6 +4,7 @@
   let pending = false;
   const titles = {yacht:"The Emperor’s Regatta",kuroi:"Kuroi’s Last Charge",tunnel:"The Lost City of Canis Aeterna",cosmic:"Cosmic Odyssey"};
   window.RosieBriefing = {
+    markSeen(key) { if(titles[key])seen.add(key); },
     present(key, onContinue) {
       if (seen.has(key) || !titles[key]) return false;
       if (pending) return true;
@@ -47,3 +48,4 @@
     }
   };
 })();
+

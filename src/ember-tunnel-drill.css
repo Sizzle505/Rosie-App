@@ -791,3 +791,48 @@
  overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
  padding-bottom:max(14px,env(safe-area-inset-bottom));
 }
+
+
+/* The approved landscape mission briefing is the desktop opening cover.
+   The original portrait film remains selectable; mobile keeps its original flow. */
+.ember-desktop-intro {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  box-sizing: border-box;
+  background: #080d20;
+}
+.ember-desktop-intro-art {
+  display: block;
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 0;
+  height: 0;
+  object-fit: contain;
+  object-position: center;
+}
+.ember-desktop-intro-actions {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+.ember-desktop-intro-actions button {
+  cursor: pointer;
+  min-height: 36px;
+  padding: 7px 18px;
+  border: 1px solid #d8a743;
+  border-radius: 10px;
+  background: linear-gradient(#313b60,#151a32);
+  color: #ffe5a1;
+  font: 700 clamp(10px,1.1vw,14px)/1.15 Georgia,serif;
+  letter-spacing: .06em;
+}
+.ember-desktop-intro-actions button:first-child { background: linear-gradient(#e8c778,#a16d2d); color: #24170c; }
+.ember-desktop-intro-actions button:disabled { opacity: .5; cursor: default; }
+.ember-desktop-intro-actions button:focus-visible { outline: 2px solid #ffe4a5; outline-offset: 2px; }
