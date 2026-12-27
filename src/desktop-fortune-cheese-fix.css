@@ -41,14 +41,53 @@
   }
   .app-shell.page-fortune .fortune-page .machine .booth {
     box-sizing: border-box;
-    height: clamp(390px, min(42vw, calc(100dvh - 208px)), 640px) !important;
+    height: clamp(390px, min(46vw, calc(100dvh - 208px)), 710px) !important;
+    display: grid !important;
+    grid-template-rows: auto minmax(0, 1fr) !important;
+    align-items: stretch;
+    gap: 8px;
+    padding: 12px 18px 15px !important;
     min-height: 0 !important;
     max-height: none !important;
   }
   .app-shell.page-fortune .fortune-page .machine .sign {
-    width: min(94%, 720px) !important;
+    /* A dedicated header row: the cartouche must never overlay the oracle. */
+    position: relative !important;
+    inset: auto !important;
+    transform: none !important;
+    translate: none !important;
+    justify-self: center;
+    align-self: start;
+    margin: 0 !important;
+    width: min(88%, 665px) !important;
     height: auto !important;
     aspect-ratio: 6.1 / 1;
+  }
+  .app-shell.page-fortune .fortune-page .machine .stage {
+    position: relative !important;
+    inset: auto !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+  }
+  /* The previous width-driven 108%-tall portrait spilled out of the stage.
+     Fit both independent assets to the stage HEIGHT, respecting their native
+     aspect ratios. Leave room above ears and between muzzle and crystal. */
+  .app-shell.page-fortune .fortune-page .machine .stage .fortune-scene-rosie {
+    width: auto !important;
+    height: 91% !important;
+    max-height: 91% !important;
+    max-width: 88% !important;
+    bottom: 5% !important;
+    object-fit: contain !important;
+  }
+  .app-shell.page-fortune .fortune-page .machine .stage .fortune-scene-ball {
+    width: auto !important;
+    height: 61% !important;
+    max-height: none !important;
+    bottom: 2% !important;
   }
   .app-shell.page-fortune .fortune-page .question-card,
   .app-shell.page-fortune .fortune-page .fortune-ticket {
@@ -127,8 +166,8 @@
   }
   .app-shell.page-cheese .cheese-desktop-layout {
     --cheese-gap: clamp(12px, 1.1vw, 20px);
-    --cheese-dossier: clamp(230px, 19vw, 310px);
-    --cheese-examiner: clamp(260px, 24vw, 380px);
+    --cheese-dossier: clamp(220px, 18vw, 300px);
+    --cheese-examiner: clamp(315px, 30vw, 470px);
     --cheese-center: min(calc(100% - var(--cheese-dossier) - var(--cheese-examiner) - 2 * var(--cheese-gap)), calc(100dvh - 220px), 720px);
     display: grid !important;
     grid-template-columns: var(--cheese-dossier) minmax(0, var(--cheese-center)) var(--cheese-examiner) !important;
@@ -137,7 +176,7 @@
     justify-content: center !important;
     align-items: start !important;
     width: 100% !important;
-    max-width: 1500px !important;
+    max-width: 1600px !important;
     height: auto !important;
     min-height: 0 !important;
     max-height: none !important;
@@ -227,15 +266,24 @@
   .app-shell.page-cheese .cheese-examiner-rail .rosie-reaction-portrait {
     width: 100% !important;
     max-width: 100% !important;
-    height: clamp(220px, 39dvh, 390px) !important;
-    aspect-ratio: auto !important;
+    /* Native reaction paintings are 4:5. Let the expanded portrait occupy
+       the full rail at its natural ratio, reserving room for the copy on a
+       short screen. Any minor viewport crop is vertical, never letterboxed. */
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: max(250px, calc(100dvh - 285px)) !important;
+    aspect-ratio: 4 / 5 !important;
+    overflow: hidden !important;
     flex: 0 0 auto !important;
   }
   .app-shell.page-cheese .cheese-examiner-rail .rosie-reaction-portrait img {
+    position: absolute !important;
+    inset: 0 !important;
     display: block;
     width: 100% !important;
     height: 100% !important;
-    object-fit: contain !important;
+    object-fit: cover !important;
+    object-position: center 40% !important;
     transform: none !important;
   }
   .app-shell.page-cheese .cheese-examiner-rail .rosie-reaction .reaction-copy { min-height: 0; height: auto !important; padding: 7px 5px 14px !important; gap: 7px !important; }
