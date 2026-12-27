@@ -73,6 +73,7 @@ import "./royal-navigation.css";
 import "./captain-phone-layout.css";
 import "./captain-control-surfaces.css";
 import "./fortune-layered.css";
+import "./desktop-fortune-cheese-fix.css";
 
 
 const capitalizeFirst = (value) => value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
