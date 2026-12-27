@@ -108,10 +108,16 @@ html.cosmic-fallback-fullscreen .mobile-card-deck{display:none!important}
 .mission-grid button.selected{border-color:#ffd179;background:linear-gradient(150deg,#6d213c,#a42d35);color:#fff3cf;box-shadow:0 0 9px #ffaf6477}
 .mission-grid button.selected b{background:#ffd179;color:#5c1130}
 #mission-launcher #start{flex:0 0 auto!important;width:100%}
-/* Desktop mission board sits beneath the character gallery. */
+/* Desktop mission board sits beneath the character gallery, spanning the
+   gallery's full width. It must be positioned against the veil, not the
+   viewport: the centred-modal block above leaves it position:fixed, which
+   pinned it to the window's bottom-right corner, and the old 334px width
+   subtraction left dead space at its left. No max-height or internal
+   scrolling either — the title, all ten missions and LAUNCH MISSION fit
+   inside the gallery's 170px reserve (Mitchell, 2026-12-26). */
 @media(min-width:1100px) and (min-height:650px) and (hover:hover) and (pointer:fine) and (orientation:landscape){
  #veil:not(.hidden) .fiend-card-gallery{inset:8px 10px 170px!important;align-content:center!important}
- #veil:not(.hidden) #mission-launcher{top:auto!important;bottom:8px!important;left:auto!important;right:12px!important;transform:none!important;width:min(calc(100% - 334px),960px)!important;max-height:158px!important;overflow:auto!important}
+ #veil:not(.hidden) #mission-launcher{position:absolute!important;top:auto!important;bottom:8px!important;left:10px!important;right:10px!important;transform:none!important;width:auto!important;max-height:none!important;overflow:visible!important}
  #mission-launcher .mission-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
  #mission-launcher .mission-grid button{font-size:9px;min-height:31px;padding:5px}
  #mission-launcher #start{min-height:31px!important}
