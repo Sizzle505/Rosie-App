@@ -359,6 +359,7 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
     }
 
     let best = null;
+    let bestVerified = null;
     let lastFormatError = null;
     const anchors = topicConcepts(input.topic);
     const threshold = Math.min(2,anchors.size);
@@ -366,17 +367,17 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
 
     // Compose metrical lines from freshly generated scene parts first.
     // A free-verse draft and one targeted repair share the same deadline.
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 4; attempt++) {
       const sceneRetry = attempt === 1 && !best;
       const prompt = attempt === 0
         ? makeHaikuScenePrompt(input, pet)
         : attempt === 1
           ? sceneRetry ? makeSceneRetryPrompt(input,pet) : firstPrompt
-          : makeHaikuRepairPrompt(input, best?.lines || [], best?.meter?.rows || [], best && !best.meter.verified ? "metre" : "format", pet);
+          : makeHaikuRepairPrompt(input, best?.lines || [], best?.meter?.rows || [], best && !best.meter.verified ? "metre" : "format", pet, attempt === 3);
       try {
         const output = await complete({
           key, feature, prompt, signal: controller.signal,
-          temperature: attempt === 0 || sceneRetry ? 0.36 : attempt === 2 ? 0.44 : 0.62,
+          temperature: attempt === 0 || sceneRetry ? 0.36 : attempt >= 2 ? 0.44 : 0.62,
           maxTokens: attempt === 0 ? 1150 : 1650
         });
         const options = Array.isArray(output?.poems) ? output.poems.slice(0, 6) : [output];
@@ -405,6 +406,7 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
         if (verified.length) {
           const overlap = ({lines}) => anchorCount(lines.join(" "), anchors);
           verified.sort((a,b) => overlap(b) - overlap(a));
+          if (!bestVerified || overlap(verified[0]) > overlap(bestVerified)) bestVerified = verified[0];
           const topical = verified.find(poem =>
             overlap(poem) >= threshold && anchorCount(poem.lines.join(" "),requirements) >= requirements.size);
           if (topical) return topical;
@@ -421,6 +423,9 @@ export async function generateRosieAnswer({ feature, input, key, pet = "rosie" }
       }
     }
     // Strict means strict: never publish a 6/6/6 poem as a 5/7/5 haiku.
+    // But a verified poem that paraphrases the subject instead of echoing
+    // its exact words is still a successful generation, not a failure.
+    if (bestVerified) return bestVerified;
     // A genuine generation failure is more honest than an inaccurately metered verse.
     if (!best) throw lastFormatError || new RosieAIError("invalid_poem");
     throw new RosieAIError("invalid_metre");
