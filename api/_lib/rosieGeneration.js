@@ -2,6 +2,13 @@ import { makeHaikuRepairPrompt, makeHaikuScenePrompt, makeRosiePrompt } from "./
 
 const ENDPOINT = "https://api.venice.ai/api/v1/chat/completions";
 const MODEL = "olafangensan-glm-4.7-flash-heretic";
+// Haiku's strict phonetic 5/7/5 gate is beyond the flash model's counting
+// ability: most of its drafts failed metre verification and generation
+// errored more often than it succeeded. Haiku therefore tries a stronger
+// instruction-following model first and falls back to the original model
+// whenever the stronger one is unavailable, so a bad model id or outage
+// can never make generation worse than it was. Oracle keeps the original.
+const HAIKU_MODELS = ["llama-3.3-70b", MODEL];
 // Use the pronunciation dictionary, never a count of written vowel groups.
 import { assessHaikuMeter, lineSyllableAssessment, pronunciationOptions } from "./rosieMeter.js";
 
@@ -325,31 +332,40 @@ function validateOracleContent(value) {
 }
 
 async function complete({ key, feature, prompt, signal, temperature, maxTokens }) {
-  let response;
-  try {
-    response = await fetch(ENDPOINT, {
-      method: "POST",
-      headers: { Authorization: "Bearer " + key.trim(), "Content-Type": "application/json" },
-      cache: "no-store",
-      signal,
-      body: JSON.stringify({
-        model: MODEL,
-        stream: false,
-        store: false,
-        temperature: temperature ?? (feature === "haiku" ? 0.77 : 0.72),
-        max_tokens: maxTokens ?? (feature === "haiku" ? 700 : 230),
-        response_format: { type: "json_object" },
-        venice_parameters: { disable_thinking: true, enable_web_search: "off" },
-        messages: [{ role: "system", content: prompt.system }, { role: "user", content: prompt.user }]
-      })
-    });
-  } catch (error) {
-    if (error?.name === "AbortError") throw new RosieAIError("timeout");
-    throw new RosieAIError("provider_error");
+  const models = feature === "haiku" ? HAIKU_MODELS : [MODEL];
+  let response = null;
+  let lastStatus = 0;
+  for (const model of models) {
+    try {
+      response = await fetch(ENDPOINT, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + key.trim(), "Content-Type": "application/json" },
+        cache: "no-store",
+        signal,
+        body: JSON.stringify({
+          model,
+          stream: false,
+          store: false,
+          temperature: temperature ?? (feature === "haiku" ? 0.77 : 0.72),
+          max_tokens: maxTokens ?? (feature === "haiku" ? 700 : 230),
+          response_format: { type: "json_object" },
+          venice_parameters: { disable_thinking: true, enable_web_search: "off" },
+          messages: [{ role: "system", content: prompt.system }, { role: "user", content: prompt.user }]
+        })
+      });
+    } catch (error) {
+      if (error?.name === "AbortError") throw new RosieAIError("timeout");
+      response = null;
+      lastStatus = 0;
+      continue;
+    }
+    if (response.ok) break;
+    lastStatus = response.status;
+    response = null;
   }
 
-  if (!response.ok) {
-    throw new RosieAIError(response.status === 429 ? "provider_rate_limit" : "provider_error");
+  if (!response) {
+    throw new RosieAIError(lastStatus === 429 ? "provider_rate_limit" : "provider_error");
   }
   let data;
   try { data = await response.json(); }
